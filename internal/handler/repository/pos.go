@@ -172,11 +172,11 @@ func (r *POSRepo) GetDailySummary(ctx context.Context, shopID string, date time.
 	query := `
 		SELECT 
 			COUNT(id) AS total_bills,
-			COALESCE(SUM(total_amount), 0.0) AS total_revenue,
+			COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0.0) AS total_revenue,
 			COALESCE(SUM(total_cost), 0.0) AS total_cost,
-			COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_amount ELSE 0 END), 0.0) AS cash_total,
-			COALESCE(SUM(CASE WHEN payment_method = 'upi' THEN total_amount ELSE 0 END), 0.0) AS upi_total,
-			COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount ELSE 0 END), 0.0) AS card_total
+			COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0.0) AS cash_total,
+			COALESCE(SUM(CASE WHEN payment_method = 'upi' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0.0) AS upi_total,
+			COALESCE(SUM(CASE WHEN payment_method = 'card' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0.0) AS card_total
 		FROM pos_bills
 		WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3
 	`
@@ -201,22 +201,35 @@ func (r *POSRepo) GetDailySummary(ctx context.Context, shopID string, date time.
 	return summary, nil
 }
 
+type posQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 func (r *POSRepo) GetBillByNumber(ctx context.Context, billNumber string) (*model.POSBill, error) {
-	billQuery := `
+	return r.getBillByNumberWithQuerier(ctx, r.db, billNumber, false)
+}
+
+func (r *POSRepo) getBillByNumberWithQuerier(ctx context.Context, q posQuerier, billNumber string, forUpdate bool) (*model.POSBill, error) {
+	lockClause := ""
+	if forUpdate {
+		lockClause = " FOR UPDATE OF b"
+	}
+	billQuery := fmt.Sprintf(`
 		SELECT b.id, b.shop_id, b.bill_number, COALESCE(b.customer_phone, ''), b.customer_user_id,
 		       b.subtotal, b.discount_amount, b.total_amount, b.total_cost, b.payment_method,
 		       COALESCE(b.cash_amount, 0), COALESCE(b.online_amount, 0), COALESCE(b.khata_amount, 0),
-		       b.created_at,
+		       COALESCE(b.refunded_amount, 0), COALESCE(b.status, 'completed'), b.created_at,
 		       s.name AS shop_name, s.address AS shop_address, s.phone AS shop_phone, s.whatsapp_number AS shop_whatsapp
 		FROM pos_bills b
 		JOIN shops s ON b.shop_id = s.id
 		WHERE b.bill_number = $1
-		LIMIT 1
-	`
+		LIMIT 1%s
+	`, lockClause)
 	bill := &model.POSBill{}
 	bill.Shop = &model.Shop{}
 
-	err := r.db.QueryRow(ctx, billQuery, strings.TrimSpace(billNumber)).Scan(
+	err := q.QueryRow(ctx, billQuery, strings.TrimSpace(billNumber)).Scan(
 		&bill.ID,
 		&bill.ShopID,
 		&bill.BillNumber,
@@ -230,6 +243,8 @@ func (r *POSRepo) GetBillByNumber(ctx context.Context, billNumber string) (*mode
 		&bill.CashAmount,
 		&bill.OnlineAmount,
 		&bill.KhataAmount,
+		&bill.RefundedAmount,
+		&bill.Status,
 		&bill.CreatedAt,
 		&bill.Shop.Name,
 		&bill.Shop.Address,
@@ -243,16 +258,17 @@ func (r *POSRepo) GetBillByNumber(ctx context.Context, billNumber string) (*mode
 		return nil, err
 	}
 
-	bill.NetProfit = bill.TotalAmount - bill.TotalCost
+	bill.NetProfit = bill.TotalAmount - bill.RefundedAmount - bill.TotalCost
 
 	// Fetch items
 	itemsQuery := `
-		SELECT id, bill_id, COALESCE(product_id::text, ''), product_name, COALESCE(product_sku, ''), quantity, unit_price, unit_cost, total_price
+		SELECT id, bill_id, COALESCE(product_id::text, ''), product_name, COALESCE(product_sku, ''),
+		       quantity, COALESCE(returned_quantity, 0), unit_price, unit_cost, total_price
 		FROM pos_bill_items
 		WHERE bill_id = $1
 		ORDER BY id ASC
 	`
-	rows, err := r.db.Query(ctx, itemsQuery, bill.ID)
+	rows, err := q.Query(ctx, itemsQuery, bill.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +283,7 @@ func (r *POSRepo) GetBillByNumber(ctx context.Context, billNumber string) (*mode
 			&item.ProductName,
 			&item.ProductSKU,
 			&item.Quantity,
+			&item.ReturnedQuantity,
 			&item.UnitPrice,
 			&item.UnitCost,
 			&item.TotalPrice,
@@ -1015,71 +1032,150 @@ func (r *POSRepo) GetCustomerLastBasket(ctx context.Context, shopID, customerPho
 	}, nil
 }
 
-// ProcessPOSReturnWithTx handles in-store product returns: restocks inventory, calculates refund, and records return log.
-func (r *POSRepo) ProcessPOSReturnWithTx(ctx context.Context, tx pgx.Tx, shopID string, req dto.ProcessPOSReturnRequest) (*model.POSBill, float64, int, error) {
-	bill, err := r.GetBillByNumber(ctx, req.BillNumber)
+// ProcessPOSReturnWithTx handles in-store product returns atomically: locks bill, prevents over-returns, restocks inventory, updates bill status, and records return log.
+func (r *POSRepo) ProcessPOSReturnWithTx(ctx context.Context, tx pgx.Tx, shopID, returnNumber, creditNoteCode string, req dto.ProcessPOSReturnRequest) (*model.POSBill, float64, int, error) {
+	bill, err := r.getBillByNumberWithQuerier(ctx, tx, req.BillNumber, true)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("bill '%s' not found", req.BillNumber)
 	}
 	if bill.ShopID != shopID {
 		return nil, 0, 0, errors.New("bill does not belong to your shop")
 	}
+	if bill.Status == "cancelled" {
+		return nil, 0, 0, errors.New("cannot process return on a cancelled bill")
+	}
+	if bill.Status == "returned" {
+		return nil, 0, 0, errors.New("all items on this bill have already been returned")
+	}
 
-	billItemMap := make(map[string]*model.POSBillItem)
+	billItemMap := make(map[string]*model.POSBillItem, len(bill.Items))
 	for _, it := range bill.Items {
-		billItemMap[it.ProductID] = it
+		if it.ProductID != "" {
+			billItemMap[it.ProductID] = it
+		}
+	}
+
+	// Aggregate duplicate product_id entries in the request so quantity caps cannot be bypassed
+	aggregatedQty := make(map[string]int, len(req.Items))
+	orderedProductIDs := make([]string, 0, len(req.Items))
+	for _, retItem := range req.Items {
+		if _, seen := aggregatedQty[retItem.ProductID]; !seen {
+			orderedProductIDs = append(orderedProductIDs, retItem.ProductID)
+		}
+		aggregatedQty[retItem.ProductID] += retItem.Quantity
+	}
+
+	// Discount pro-ration ratio so discounted bills never refund more than paid
+	discountRatio := 1.0
+	if bill.Subtotal > 0 && bill.DiscountAmount > 0 {
+		discountRatio = bill.TotalAmount / bill.Subtotal
+		if discountRatio < 0 {
+			discountRatio = 0
+		} else if discountRatio > 1 {
+			discountRatio = 1
+		}
+	}
+
+	cleanReason := strings.TrimSpace(req.Reason)
+	if cleanReason == "" {
+		cleanReason = fmt.Sprintf("Return on Bill %s", req.BillNumber)
 	}
 
 	var totalRefund float64
 	restockedCount := 0
+	maxRemainingRefund := math.Max(0, math.Round((bill.TotalAmount-bill.RefundedAmount)*100)/100)
+
+	const restockQuery = `
+		UPDATE inventory
+		SET quantity = quantity + $1, updated_at = NOW()
+		WHERE product_id = $2
+	`
+	const markReturnedQuery = `
+		UPDATE pos_bill_items
+		SET returned_quantity = COALESCE(returned_quantity, 0) + $1
+		WHERE id = $2
+	`
+	const returnInsertQuery = `
+		INSERT INTO product_returns (shop_id, user_id, product_id, bill_id, return_number, refund_mode, credit_note_code, quantity, refund_amount, reason, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, NOW())
+	`
 
 	batch := &pgx.Batch{}
-	for _, retItem := range req.Items {
-		billedItem, exists := billItemMap[retItem.ProductID]
+	for _, productID := range orderedProductIDs {
+		retQty := aggregatedQty[productID]
+		billedItem, exists := billItemMap[productID]
 		if !exists {
-			return nil, 0, 0, fmt.Errorf("product %s was not part of bill %s", retItem.ProductID, req.BillNumber)
+			return nil, 0, 0, fmt.Errorf("product %s was not part of bill %s", productID, req.BillNumber)
 		}
-		if retItem.Quantity > billedItem.Quantity {
-			return nil, 0, 0, fmt.Errorf("cannot return quantity %d (only %d originally purchased) for '%s'", retItem.Quantity, billedItem.Quantity, billedItem.ProductName)
+		remainingReturnable := billedItem.Quantity - billedItem.ReturnedQuantity
+		if remainingReturnable <= 0 {
+			return nil, 0, 0, fmt.Errorf("'%s' has already been fully returned", billedItem.ProductName)
+		}
+		if retQty > remainingReturnable {
+			return nil, 0, 0, fmt.Errorf("cannot return quantity %d (only %d remaining returnable of %d purchased) for '%s'", retQty, remainingReturnable, billedItem.Quantity, billedItem.ProductName)
 		}
 
-		itemRefund := billedItem.UnitPrice * float64(retItem.Quantity)
+		itemRefund := math.Round(billedItem.UnitPrice*float64(retQty)*discountRatio*100) / 100
+		if totalRefund+itemRefund > maxRemainingRefund {
+			itemRefund = math.Max(0, math.Round((maxRemainingRefund-totalRefund)*100)/100)
+		}
 		totalRefund += itemRefund
-		restockedCount += retItem.Quantity
+		restockedCount += retQty
 
-		cleanReason := strings.TrimSpace(req.Reason)
-		if cleanReason == "" {
-			cleanReason = fmt.Sprintf("Return on Bill %s", req.BillNumber)
-		}
-
-		restockQuery := `
-			UPDATE inventory
-			SET quantity = quantity + $1, updated_at = NOW()
-			WHERE product_id = $2
-		`
-		returnInsertQuery := `
-			INSERT INTO product_returns (shop_id, product_id, quantity, refund_amount, reason, created_at)
-			VALUES ($1, $2, $3, $4::jsonb, $5, NOW())
-		`
-		batch.Queue(restockQuery, retItem.Quantity, retItem.ProductID)
-		batch.Queue(returnInsertQuery, shopID, retItem.ProductID, retItem.Quantity, itemRefund, cleanReason)
+		batch.Queue(restockQuery, retQty, productID)
+		batch.Queue(markReturnedQuery, retQty, billedItem.ID)
+		batch.Queue(returnInsertQuery, shopID, bill.CustomerUserID, productID, bill.ID, returnNumber, req.RefundMode, creditNoteCode, retQty, itemRefund, cleanReason)
 	}
 
 	br := tx.SendBatch(ctx, batch)
-	defer br.Close()
-
-	for range req.Items {
+	for range orderedProductIDs {
 		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
 			r.logger.Error("failed to restock inventory in batch return", zap.Error(err))
 			return nil, 0, 0, err
 		}
 		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			r.logger.Error("failed to update pos_bill_items returned_quantity", zap.Error(err))
+			return nil, 0, 0, err
+		}
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
 			r.logger.Error("failed to record product return in batch", zap.Error(err))
 			return nil, 0, 0, err
 		}
 	}
+	if err := br.Close(); err != nil {
+		r.logger.Error("failed to close batch in return", zap.Error(err))
+		return nil, 0, 0, err
+	}
 
 	totalRefund = math.Round(totalRefund*100) / 100
+
+	// Determine whether all billable items are now fully returned
+	allReturned := true
+	for _, it := range bill.Items {
+		newReturned := it.ReturnedQuantity + aggregatedQty[it.ProductID]
+		if newReturned < it.Quantity {
+			allReturned = false
+			break
+		}
+	}
+	newStatus := "partially_returned"
+	if allReturned {
+		newStatus = "returned"
+	}
+
+	_, err = tx.Exec(
+		ctx,
+		`UPDATE pos_bills SET refunded_amount = COALESCE(refunded_amount, 0) + $1, status = $2 WHERE id = $3 AND shop_id = $4`,
+		totalRefund, newStatus, bill.ID, shopID,
+	)
+	if err != nil {
+		r.logger.Error("failed to update pos_bills status after return", zap.Error(err))
+		return nil, 0, 0, err
+	}
+
 	return bill, totalRefund, restockedCount, nil
 }
 
@@ -1184,7 +1280,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 	var todayBills int
 	var todaySales float64
 	todayQuery := `
-		SELECT COUNT(*), COALESCE(SUM(total_amount), 0)
+		SELECT COUNT(*), COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0)
 		FROM pos_bills
 		WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3
 	`
@@ -1209,8 +1305,9 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 			b.subtotal,
 			b.discount_amount,
 			b.total_amount,
+			COALESCE(b.refunded_amount, 0),
 			b.payment_method,
-			'completed' AS status,
+			COALESCE(b.status, 'completed') AS status,
 			TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			COALESCE((SELECT COUNT(*) FROM pos_bill_items bi WHERE bi.bill_id = b.id), 0) AS items_count,
 			COALESCE(
@@ -1223,6 +1320,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 							'product_name', COALESCE(bi.product_name, 'Product'),
 							'product_sku', COALESCE(bi.product_sku, ''),
 							'quantity', COALESCE(bi.quantity, 1),
+							'returned_quantity', COALESCE(bi.returned_quantity, 0),
 							'unit_price', COALESCE(bi.unit_price, 0),
 							'unit_cost', COALESCE(bi.unit_cost, 0),
 							'total_price', COALESCE(bi.total_price, 0)
@@ -1260,6 +1358,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 			&item.Subtotal,
 			&item.DiscountAmount,
 			&item.TotalAmount,
+			&item.RefundedAmount,
 			&item.PaymentMethod,
 			&item.Status,
 			&item.CreatedAt,

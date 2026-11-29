@@ -1103,24 +1103,24 @@ func (s *POSService) ProcessPOSReturn(ctx context.Context, shopOwnerUserID strin
 	}
 	defer tx.Rollback(ctx)
 
-	bill, totalRefund, restockedCount, err := s.posRepo.ProcessPOSReturnWithTx(ctx, tx, shop.ID, req)
+	returnNumber := generateReturnNumber()
+	creditNoteCode := ""
+	if req.RefundMode == "credit_note" {
+		creditNoteCode = generateCreditNoteCode()
+	}
+
+	bill, totalRefund, restockedCount, err := s.posRepo.ProcessPOSReturnWithTx(ctx, tx, shop.ID, returnNumber, creditNoteCode, req)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return nil, errors.New("failed to commit return transaction")
-	}
-
-	returnNumber := generateReturnNumber()
-	creditNoteCode := ""
 	message := ""
-
 	switch req.RefundMode {
 	case "khata":
 		if bill.CustomerPhone != "" && s.khataRepo != nil {
-			_, _ = s.khataRepo.RecordTransaction(
+			if _, khataErr := s.khataRepo.RecordTransactionWithTx(
 				ctx,
+				tx,
 				shop.ID,
 				bill.CustomerPhone,
 				"Valued Customer",
@@ -1131,16 +1131,21 @@ func (s *POSService) ProcessPOSReturn(ctx context.Context, shopOwnerUserID strin
 				"return_credit",
 				"",
 				"",
-			)
+			); khataErr != nil {
+				return nil, fmt.Errorf("failed to credit customer khata: %w", khataErr)
+			}
 			message = fmt.Sprintf("Refund of Rs.%.2f successfully credited to customer's Khata account.", totalRefund)
 		} else {
 			message = fmt.Sprintf("Customer has no phone number on record; processed as store credit Rs.%.2f.", totalRefund)
 		}
 	case "credit_note":
-		creditNoteCode = generateCreditNoteCode()
 		message = fmt.Sprintf("Store Credit Note %s issued for Rs.%.2f (Valid for next purchase).", creditNoteCode, totalRefund)
 	case "cash":
 		message = fmt.Sprintf("Cash refund of Rs.%.2f paid from cash counter.", totalRefund)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, errors.New("failed to commit return transaction")
 	}
 
 	// Build WhatsApp return receipt copy

@@ -18,7 +18,8 @@ type POSBill struct {
 	CashAmount         float64        `json:"cash_amount"`
 	OnlineAmount       float64        `json:"online_amount"`
 	KhataAmount        float64        `json:"khata_amount"`
-	Status             string         `json:"status"` // 'completed', 'cancelled'
+	RefundedAmount     float64        `json:"refunded_amount"`
+	Status             string         `json:"status"` // 'completed', 'partially_returned', 'returned', 'cancelled'
 	CancellationReason string         `json:"cancellation_reason,omitempty"`
 	CancelledAt        *time.Time     `json:"cancelled_at,omitempty"`
 	CreatedAt          time.Time      `json:"created_at"`
@@ -31,9 +32,10 @@ type POSBillItem struct {
 	BillID         string  `json:"bill_id"`
 	ProductID      string  `json:"product_id"`
 	ProductName    string  `json:"product_name"`
-	ProductSKU     string  `json:"product_sku,omitempty"`
-	Quantity       int     `json:"quantity"`
-	UnitPrice      float64 `json:"unit_price"`
+	ProductSKU       string  `json:"product_sku,omitempty"`
+	Quantity         int     `json:"quantity"`
+	ReturnedQuantity int     `json:"returned_quantity"`
+	UnitPrice        float64 `json:"unit_price"`
 	UnitCost       float64 `json:"unit_cost"`
 	TotalPrice     float64 `json:"total_price"`
 	RemainingStock int     `json:"remaining_stock,omitempty"`
