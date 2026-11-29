@@ -1,10 +1,24 @@
 package reuse
 
 import (
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
+const (
+	// DefaultPaginationLimit is used when no default is specified or invalid.
+	DefaultPaginationLimit = 20
+
+	// MaxPaginationLimit bounds query limits to protect against DoS attacks.
+	MaxPaginationLimit = 100
+
+	// MaxSafePage prevents integer overflow in Offset calculation.
+	MaxSafePage = math.MaxInt32 / MaxPaginationLimit
+)
+
+// PaginationParams contains validated pagination and sorting parameters.
 type PaginationParams struct {
 	Page    int
 	Limit   int
@@ -13,6 +27,7 @@ type PaginationParams struct {
 	Order   string
 }
 
+// Offset returns the SQL OFFSET value, safely handling page <= 1 and preventing int overflow.
 func (p PaginationParams) Offset() int {
 	if p.Page <= 1 {
 		return 0
@@ -21,9 +36,19 @@ func (p PaginationParams) Offset() int {
 	if limit <= 0 {
 		limit = p.PerPage
 	}
-	return (p.Page - 1) * limit
+	if limit <= 0 {
+		limit = DefaultPaginationLimit
+	}
+
+	page := p.Page
+	if page > MaxSafePage {
+		page = MaxSafePage
+	}
+
+	return (page - 1) * limit
 }
 
+// PaginationMeta contains standardized pagination metadata returned in API responses.
 type PaginationMeta struct {
 	CurrentPage  int   `json:"current_page"`
 	PerPage      int   `json:"per_page"`
@@ -36,53 +61,125 @@ type PaginationMeta struct {
 }
 
 // ParsePagination extracts, validates, and bounds pagination parameters from an HTTP request.
-// Supports both ?page= & ?limit= / ?per_page= query params with automatic DOS protection (max 100).
+// Supports ?page=, ?limit=, ?per_page=, ?order_by=, and ?order= query params.
+// Enforces DoS protection by capping limit at MaxPaginationLimit (100).
 func ParsePagination(r *http.Request, defaultLimit int) PaginationParams {
 	if defaultLimit <= 0 {
-		defaultLimit = 20
+		defaultLimit = DefaultPaginationLimit
+	} else if defaultLimit > MaxPaginationLimit {
+		defaultLimit = MaxPaginationLimit
 	}
+
+	if r == nil || r.URL == nil {
+		return PaginationParams{
+			Page:    1,
+			Limit:   defaultLimit,
+			PerPage: defaultLimit,
+			OrderBy: "created_at",
+			Order:   "DESC",
+		}
+	}
+
+	q := r.URL.Query()
+
 	page := 1
-	if pStr := r.URL.Query().Get("page"); pStr != "" {
+	if pStr := q.Get("page"); pStr != "" {
 		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
-			page = p
+			if p > MaxSafePage {
+				page = MaxSafePage
+			} else {
+				page = p
+			}
 		}
 	}
+
 	limit := defaultLimit
-	if lStr := r.URL.Query().Get("limit"); lStr != "" {
+	if lStr := q.Get("limit"); lStr != "" {
 		if l, err := strconv.Atoi(lStr); err == nil && l > 0 {
 			limit = l
 		}
-	} else if lStr := r.URL.Query().Get("per_page"); lStr != "" {
+	} else if lStr := q.Get("per_page"); lStr != "" {
 		if l, err := strconv.Atoi(lStr); err == nil && l > 0 {
 			limit = l
 		}
 	}
-	if limit > 100 {
-		limit = 100
+
+	if limit > MaxPaginationLimit {
+		limit = MaxPaginationLimit
 	}
+
+	// Validate sorting direction
+	order := "DESC"
+	if oStr := strings.ToUpper(strings.TrimSpace(q.Get("order"))); oStr == "ASC" {
+		order = "ASC"
+	}
+
+	// Clean order_by field (alphanumeric and underscores only to prevent basic SQL injection)
+	orderBy := "created_at"
+	if obStr := strings.TrimSpace(q.Get("order_by")); obStr != "" {
+		if isValidOrderColumn(obStr) {
+			orderBy = obStr
+		}
+	}
+
 	return PaginationParams{
 		Page:    page,
 		Limit:   limit,
 		PerPage: limit,
-		OrderBy: "created_at",
-		Order:   "DESC",
+		OrderBy: orderBy,
+		Order:   order,
 	}
 }
 
-// BuildPaginationMeta constructs standardized pagination metadata (total, pages, has_next, etc.).
-func BuildPaginationMeta(params PaginationParams, totalRecords int64) PaginationMeta {
-	totalPages := int((totalRecords + int64(params.Limit) - 1) / int64(params.Limit))
-	if totalPages < 1 {
-		totalPages = 1
+// isValidOrderColumn ensures order_by contains only safe identifier characters (letters, numbers, underscore).
+func isValidOrderColumn(col string) bool {
+	if len(col) == 0 || len(col) > 64 {
+		return false
 	}
+	for i := 0; i < len(col); i++ {
+		c := col[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// BuildPaginationMeta constructs standardized pagination metadata (total, pages, has_next, etc.).
+// Handles 0 total records cleanly (totalPages = 0 or 1, has_next/has_prev = false).
+func BuildPaginationMeta(params PaginationParams, totalRecords int64) PaginationMeta {
+	limit := params.Limit
+	if limit <= 0 {
+		limit = params.PerPage
+	}
+	if limit <= 0 {
+		limit = DefaultPaginationLimit
+	}
+
+	if totalRecords < 0 {
+		totalRecords = 0
+	}
+
+	totalPages := 0
+	if totalRecords > 0 {
+		totalPages = int((totalRecords + int64(limit) - 1) / int64(limit))
+	}
+
+	hasNext := false
+	if totalPages > 0 && params.Page < totalPages {
+		hasNext = true
+	}
+
+	hasPrev := params.Page > 1 && totalRecords > 0
+
 	return PaginationMeta{
 		CurrentPage:  params.Page,
-		PerPage:      params.Limit,
+		PerPage:      limit,
 		TotalRecords: totalRecords,
 		Total:        totalRecords,
 		TotalPages:   totalPages,
-		HasNext:      params.Page < totalPages,
-		HasPrev:      params.Page > 1,
-		HasPrevious:  params.Page > 1,
+		HasNext:      hasNext,
+		HasPrev:      hasPrev,
+		HasPrevious:  hasPrev,
 	}
 }

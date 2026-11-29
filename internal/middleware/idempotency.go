@@ -2,10 +2,15 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"sync"
 	"time"
 )
+
+type idempotencyCtxKey struct{}
+
+var idempotencyAppliedKey = idempotencyCtxKey{}
 
 type cachedResponse struct {
 	statusCode int
@@ -85,6 +90,12 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 // IdempotencyGuard catches X-Idempotency-Key headers on mutating requests and returns cached responses for network retries.
 func IdempotencyGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Prevent self-deadlock if IdempotencyGuard is mounted both globally and on a specific route
+		if r.Context().Value(idempotencyAppliedKey) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		// Only inspect mutating HTTP methods (POST, PUT, PATCH, DELETE)
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
@@ -132,6 +143,7 @@ func IdempotencyGuard(next http.Handler) http.Handler {
 			statusCode:     http.StatusOK,
 		}
 
+		r = r.WithContext(context.WithValue(r.Context(), idempotencyAppliedKey, true))
 		next.ServeHTTP(rec, r)
 
 		// 3. Cache successful or client-error responses for 60 seconds (bounded to 5000 entries)

@@ -13,6 +13,7 @@ var (
 	ErrAllKeysExhausted = errors.New("all api keys are currently rate limited or exhausted")
 )
 
+// KeyHealth tracks usage, errors, and rate-limit cooldown windows for an API key.
 type KeyHealth struct {
 	Key               string    `json:"key"`
 	ConsecutiveErrors int       `json:"consecutive_errors"`
@@ -31,13 +32,16 @@ type KeyRotator struct {
 }
 
 // NewKeyRotator initializes a new key rotator with the given keys.
+// Duplicates, empty strings, and quotes are automatically pruned.
 func NewKeyRotator(keys []string) *KeyRotator {
 	cleanKeys := make([]string, 0, len(keys))
-	health := make(map[string]*KeyHealth)
+	health := make(map[string]*KeyHealth, len(keys))
+	seen := make(map[string]bool, len(keys))
 
 	for _, k := range keys {
 		clean := strings.TrimSpace(strings.Trim(k, `"'`))
-		if clean != "" {
+		if clean != "" && !seen[clean] {
+			seen[clean] = true
 			cleanKeys = append(cleanKeys, clean)
 			health[clean] = &KeyHealth{
 				Key: clean,
@@ -54,13 +58,21 @@ func NewKeyRotator(keys []string) *KeyRotator {
 
 // HasKeys returns true if there is at least one key configured.
 func (r *KeyRotator) HasKeys() bool {
+	if r == nil {
+		return false
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return len(r.keys) > 0
 }
 
 // GetNextKey retrieves the next healthy, non-rate-limited key in round-robin sequence.
+// If all keys are rate-limited, returns the key that will recover earliest along with ErrAllKeysExhausted.
 func (r *KeyRotator) GetNextKey() (string, error) {
+	if r == nil {
+		return "", ErrNoKeysConfigured
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -107,6 +119,9 @@ func (r *KeyRotator) GetNextKey() (string, error) {
 
 // MarkRateLimited sets a cooldown period for a key (e.g. after receiving HTTP 429).
 func (r *KeyRotator) MarkRateLimited(key string, cooldown time.Duration) {
+	if r == nil || key == "" {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -119,6 +134,9 @@ func (r *KeyRotator) MarkRateLimited(key string, cooldown time.Duration) {
 
 // MarkSuccess clears errors on a key after a successful response.
 func (r *KeyRotator) MarkSuccess(key string) {
+	if r == nil || key == "" {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -131,6 +149,9 @@ func (r *KeyRotator) MarkSuccess(key string) {
 
 // MarkError records a general error for a key. If error threshold is met, puts key on short cooldown.
 func (r *KeyRotator) MarkError(key string) {
+	if r == nil || key == "" {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -145,20 +166,27 @@ func (r *KeyRotator) MarkError(key string) {
 
 // KeyCount returns total active keys configured.
 func (r *KeyRotator) KeyCount() int {
+	if r == nil {
+		return 0
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return len(r.keys)
 }
 
-// ParseCommaList splits a comma-separated string into clean slice of keys.
+// ParseCommaList splits a comma-separated string into a clean slice of deduplicated keys.
 func ParseCommaList(raw string) []string {
 	if raw == "" {
 		return []string{}
 	}
-	parts := []string{}
-	for _, p := range strings.Split(raw, ",") {
+	rawParts := strings.Split(raw, ",")
+	parts := make([]string, 0, len(rawParts))
+	seen := make(map[string]bool, len(rawParts))
+
+	for _, p := range rawParts {
 		clean := strings.TrimSpace(strings.Trim(p, `"'`))
-		if clean != "" {
+		if clean != "" && !seen[clean] {
+			seen[clean] = true
 			parts = append(parts, clean)
 		}
 	}

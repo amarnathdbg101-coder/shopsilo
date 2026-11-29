@@ -128,3 +128,28 @@ func TestIdempotencyGuard_ConcurrentInFlightCollision(t *testing.T) {
 		t.Logf("Status codes recorded: %v", statusCodes)
 	}
 }
+
+func TestIdempotencyGuard_NestedDoesNotDeadlock(t *testing.T) {
+	handler := middleware.IdempotencyGuard(middleware.IdempotencyGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	})))
+
+	done := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/reservations", nil)
+		req.Header.Set("X-Idempotency-Key", "nested-key-123")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		done <- rec.Code
+	}()
+
+	select {
+	case code := <-done:
+		if code != http.StatusCreated {
+			t.Fatalf("expected 201, got %d", code)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("nested IdempotencyGuard deadlocked")
+	}
+}

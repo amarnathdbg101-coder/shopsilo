@@ -16,6 +16,12 @@ import (
 const (
 	defaultGeminiTimeout          = 35 * time.Second
 	defaultGeminiMaxResponseBytes = 4 << 20 // 4 MiB
+	geminiBaseEndpoint            = "https://generativelanguage.googleapis.com/v1beta/models/"
+)
+
+// Sentinel errors for client operations.
+var (
+	ErrNilContext = errors.New("context cannot be nil")
 )
 
 // CallOptions configures a single Gemini generateContent request with key rotation and model fallback.
@@ -34,7 +40,7 @@ type GeminiClient struct {
 }
 
 // NewGeminiClient creates a GeminiClient using the provided HTTP client and key rotator.
-// If httpClient is nil, a pooled default client with a 45s timeout is created.
+// If httpClient is nil, a pooled default client with tuned connection reuse is created.
 func NewGeminiClient(httpClient *http.Client, rotator *KeyRotator) *GeminiClient {
 	if httpClient == nil {
 		httpClient = &http.Client{
@@ -42,6 +48,7 @@ func NewGeminiClient(httpClient *http.Client, rotator *KeyRotator) *GeminiClient
 				MaxIdleConns:        100,
 				MaxIdleConnsPerHost: 25,
 				IdleConnTimeout:     90 * time.Second,
+				ForceAttemptHTTP2:   true,
 			},
 			Timeout: 45 * time.Second,
 		}
@@ -82,6 +89,13 @@ func (c *GeminiClient) GenerateContent(
 	opts CallOptions,
 	parseResponse func(body []byte) error,
 ) error {
+	if ctx == nil {
+		return ErrNilContext
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if c.rotator == nil || (!c.rotator.HasKeys() && strings.TrimSpace(opts.ExplicitKey) == "") {
 		return ErrNoKeysConfigured
 	}
@@ -102,6 +116,11 @@ func (c *GeminiClient) GenerateContent(
 
 	var lastErr error
 	for attempt := 0; attempt < keyAttempts; attempt++ {
+		// Stop early if parent context was cancelled
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+
 		apiKey := strings.TrimSpace(opts.ExplicitKey)
 		if apiKey == "" || attempt > 0 {
 			k, keyErr := c.rotator.GetNextKey()
@@ -115,6 +134,10 @@ func (c *GeminiClient) GenerateContent(
 		}
 
 		for _, model := range models {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+
 			respBody, statusCode, callErr := c.callSingleModel(ctx, apiKey, model, bodyBytes, opts)
 			if callErr == nil {
 				if parseErr := parseResponse(respBody); parseErr == nil {
@@ -122,18 +145,26 @@ func (c *GeminiClient) GenerateContent(
 					return nil
 				} else {
 					lastErr = parseErr
+					// Bad payload/formatting for this model or response parsing error; try next model
 					continue
 				}
 			}
 
 			lastErr = callErr
+
+			// Key-level error handling
 			if statusCode == http.StatusTooManyRequests {
-				c.rotator.MarkRateLimited(apiKey, time.Minute)
-				break
+				c.rotator.MarkRateLimited(apiKey, 1*time.Minute)
+				break // Switch to next key
 			}
 			if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
 				c.rotator.MarkRateLimited(apiKey, 10*time.Minute)
-				break
+				break // Switch to next key
+			}
+
+			// Transient 5xx server error on Gemini side: mark general error on key and fallback to next model
+			if statusCode >= 500 {
+				c.rotator.MarkError(apiKey)
 			}
 		}
 	}
@@ -159,12 +190,15 @@ func (c *GeminiClient) callSingleModel(
 	modelCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, apiKey)
+	endpoint := geminiBaseEndpoint + model + ":generateContent"
 	req, err := http.NewRequestWithContext(modelCtx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to create http request: %w", err)
 	}
+
+	// Send key via standard x-goog-api-key header instead of putting it in URL query
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", apiKey)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

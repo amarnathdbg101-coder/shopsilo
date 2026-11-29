@@ -340,7 +340,7 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Get("/reservations", resc.ListShopReservations)
 		r.Post("/reservations/verify", resc.VerifyShopReservation)
 		r.Post("/reservations/{id}/cancel", resc.CancelShopReservation)
-		r.With(middleware.IdempotencyGuard).Post("/pos/checkout", posc.CreateSale)
+		r.Post("/pos/checkout", posc.CreateSale)
 		r.Get("/pos/summary", posc.GetDailySummary)
 
 		registerPOSAndOpsRoutes(r)
@@ -370,8 +370,8 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Get("/khata/customers/{mobile}", khatac.GetCustomerHistory)
 		r.Delete("/khata/customers/{khataId}", khatac.DeleteCustomer)
 		r.Delete("/khata/{id}", khatac.DeleteCustomer)
-		r.With(middleware.IdempotencyGuard).Post("/khata/credit", khatac.RecordCredit)
-		r.With(middleware.IdempotencyGuard).Post("/khata/payment/{mobile}", khatac.RecordPayment)
+		r.Post("/khata/credit", khatac.RecordCredit)
+		r.Post("/khata/payment/{mobile}", khatac.RecordPayment)
 		r.Get("/khata/reminder/{mobile}", khatac.GetPaymentReminder)
 	})
 
@@ -530,8 +530,8 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Get("/shops/me/khata/{mobile}/statement.pdf", khatac.DownloadStatementPDF) // Shop
 		r.Get("/shops/me/khata/{mobile}/statement/share", khatac.GetStatementShare) // Shop
 		r.Put("/shops/me/khata/{mobile}/credit-limit", khatac.UpdateCreditLimit) // Shop
-		r.With(middleware.IdempotencyGuard).Post("/shops/me/khata", khatac.RecordCredit)                           // Shop
-		r.With(middleware.IdempotencyGuard).Post("/shops/me/khata/{mobile}/payment", khatac.RecordPayment)         // Shop
+		r.Post("/shops/me/khata", khatac.RecordCredit)                           // Shop
+		r.Post("/shops/me/khata/{mobile}/payment", khatac.RecordPayment)         // Shop
 		r.Post("/shops/me/khata/{id}/request-closure", khatac.RequestClosure)   // Shop
 		r.Post("/shops/me/khata/{id}/verify-closure-otp", khatac.VerifyClosureOTP) // Shop
 		r.Post("/shops/me/khata/{id}/transactions/{txId}/reverse", khatac.ReverseTransaction) // Shop
@@ -565,7 +565,7 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Get("/shops/me/returns", loyc.ListReturns)            // Shop
 
 		// In-Store Item Reservations (Customer)
-		r.With(middleware.IdempotencyGuard).Post("/reservations", resc.Create)                   // Customer
+		r.Post("/reservations", resc.Create)                   // Customer
 		r.Get("/reservations", resc.ListUserReservations)      // Customer
 		r.Get("/reservations/{id}", resc.GetByID)              // Customer
 		r.Post("/reservations/{id}/cancel", resc.CancelUserReservation) // Customer

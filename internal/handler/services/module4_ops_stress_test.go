@@ -31,7 +31,7 @@ func TestModule4OpsValidation_2000StressCases(t *testing.T) {
 		case 3:
 			req.ExpenseDate = "28-11-2026"
 		case 4:
-			req.ExpenseDate = ""
+			req.ExpenseDate = "invalid-date-format"
 		}
 
 		err := validateCreateExpenseInput(&req)
