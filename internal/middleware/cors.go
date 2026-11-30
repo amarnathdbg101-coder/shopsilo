@@ -31,23 +31,19 @@ func CORS(next http.Handler) http.Handler {
 			strings.HasPrefix(origin, "https://127.0.0.1") ||
 			strings.HasPrefix(origin, "http://10.0.2.2")
 
-		if allowedOriginsEnv == "" || allowedOriginsEnv == "*" || isLocalhost {
+		lowerOrigin := strings.ToLower(origin)
+		isShopsiloDomain := strings.HasSuffix(lowerOrigin, ".shopsilo.in") ||
+			lowerOrigin == "https://shopsilo.in" ||
+			lowerOrigin == "http://shopsilo.in" ||
+			lowerOrigin == "https://shop.shopsilo.in"
+
+		if allowedOriginsEnv == "" || allowedOriginsEnv == "*" || isLocalhost || isShopsiloDomain || allowedMap[lowerOrigin] {
 			if origin != "" {
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-				if isLocalhost {
-					w.Header().Set("Access-Control-Allow-Credentials", "true")
-				}
-				w.Header().Set("Vary", "Origin")
-			} else {
-				w.Header().Set("Access-Control-Allow-Origin", "*")
-			}
-		} else {
-			// Production O(1) whitelist map lookup
-			lowerOrigin := strings.ToLower(origin)
-			if allowedMap[lowerOrigin] {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
+			} else {
+				w.Header().Set("Access-Control-Allow-Origin", "*")
 			}
 		}
 
