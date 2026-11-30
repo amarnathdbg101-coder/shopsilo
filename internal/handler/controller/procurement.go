@@ -76,6 +76,38 @@ func (c *ProcurementController) Create(w http.ResponseWriter, r *http.Request) {
 	reuse.Created(w, "Procurement item created successfully", created)
 }
 
+// CreateBatch adds multiple items to the shop's procurement list in 1 batch.
+func (c *ProcurementController) CreateBatch(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req dto.BatchCreateProcurementRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if len(req.Items) == 0 {
+		reuse.Error(w, http.StatusBadRequest, "at least one procurement item is required")
+		return
+	}
+
+	created, err := c.service.CreateBatchProcurementItems(r.Context(), claims.UserID, req)
+	if err != nil {
+		if errors.Is(err, services.ErrShopRequired) {
+			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
+			return
+		}
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	reuse.Created(w, "Batch procurement items created successfully", created)
+}
+
 // Update modifies an existing procurement item.
 func (c *ProcurementController) Update(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetUserFromContext(r.Context())

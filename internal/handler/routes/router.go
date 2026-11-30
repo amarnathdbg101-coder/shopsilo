@@ -248,6 +248,7 @@ func RouteSetup(c *app.Container) chi.Router {
 		// Merchant Procurement & Mandi Checklists
 		r.Get("/procurement", procurementc.List)
 		r.Post("/procurement", procurementc.Create)
+		r.Post("/procurement/batch", procurementc.CreateBatch)
 		r.Put("/procurement/{id}", procurementc.Update)
 		r.Post("/procurement/toggle/{id}", procurementc.Toggle)
 		r.Delete("/procurement/{id}", procurementc.Delete)

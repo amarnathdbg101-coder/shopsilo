@@ -88,6 +88,65 @@ func (s *ProcurementService) CreateProcurementItem(ctx context.Context, userID s
 	return created, err
 }
 
+// CreateBatchProcurementItems adds multiple items to the procurement list in 1 batch and broadcasts a real-time update.
+func (s *ProcurementService) CreateBatchProcurementItems(ctx context.Context, userID string, input dto.BatchCreateProcurementRequest) ([]*model.ProcurementItem, error) {
+	shop, err := s.shopRepo.FindByUserID(ctx, userID)
+	if err != nil {
+		return nil, ErrShopRequired
+	}
+
+	if len(input.Items) == 0 {
+		return nil, errors.New("at least one procurement item is required in batch")
+	}
+
+	batchItems := make([]*model.ProcurementItem, 0, len(input.Items))
+	for _, reqItem := range input.Items {
+		name := strings.TrimSpace(reqItem.Name)
+		if name == "" {
+			continue
+		}
+		if err := validateProcurementPrices(reqItem.EstimatedPrice, reqItem.ActualPrice); err != nil {
+			return nil, err
+		}
+
+		qty := strings.TrimSpace(reqItem.Qty)
+		if qty == "" {
+			qty = "1"
+		}
+
+		cat := strings.TrimSpace(reqItem.Category)
+		if cat == "" {
+			cat = "General Store"
+		}
+
+		batchItems = append(batchItems, &model.ProcurementItem{
+			Name:           name,
+			Category:       cat,
+			Qty:            qty,
+			EstimatedPrice: reqItem.EstimatedPrice,
+			ActualPrice:    reqItem.ActualPrice,
+			DealerName:     strings.TrimSpace(reqItem.DealerName),
+			DealerPhone:    strings.TrimSpace(reqItem.DealerPhone),
+			Notes:          strings.TrimSpace(reqItem.Notes),
+			IsCompleted:    reqItem.IsCompleted,
+		})
+	}
+
+	if len(batchItems) == 0 {
+		return nil, errors.New("no valid item names found in batch request")
+	}
+
+	created, err := s.repo.CreateBatch(ctx, shop.ID, batchItems)
+	if err == nil && len(created) > 0 {
+		wsHub := GetWebSocketHub(nil)
+		wsHub.BroadcastToShop(shop.ID, "PROCUREMENT_MUTATED", map[string]interface{}{
+			"batch_count": len(created),
+			"items":       created,
+		})
+	}
+	return created, err
+}
+
 // UpdateProcurementItem updates an existing procurement item.
 func (s *ProcurementService) UpdateProcurementItem(ctx context.Context, userID, id string, input dto.UpdateProcurementItemRequest) (*model.ProcurementItem, error) {
 	shop, err := s.shopRepo.FindByUserID(ctx, userID)

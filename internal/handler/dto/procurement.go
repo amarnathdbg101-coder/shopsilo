@@ -14,6 +14,11 @@ type CreateProcurementItemRequest struct {
 	IsCompleted    bool    `json:"is_completed"`
 }
 
+// BatchCreateProcurementRequest defines the input to add multiple items to the procurement list in 1 batch.
+type BatchCreateProcurementRequest struct {
+	Items []CreateProcurementItemRequest `json:"items" validate:"required,min=1,dive"`
+}
+
 // UpdateProcurementItemRequest defines the input to modify an existing procurement item.
 type UpdateProcurementItemRequest struct {
 	Name           *string  `json:"name,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"shopMe/internal/handler/model"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 )
@@ -81,6 +82,62 @@ func (r *ProcurementRepo) Create(ctx context.Context, shopID string, it *model.P
 		return nil, fmt.Errorf("failed to insert procurement item: %w", err)
 	}
 	return &res, nil
+}
+
+// CreateBatch inserts multiple procurement items in a single PostgreSQL pipeline batch.
+func (r *ProcurementRepo) CreateBatch(ctx context.Context, shopID string, items []*model.ProcurementItem) ([]*model.ProcurementItem, error) {
+	if len(items) == 0 {
+		return []*model.ProcurementItem{}, nil
+	}
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction for batch procurement: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	query := `
+		INSERT INTO procurement_items (
+			shop_id, name, category, qty, estimated_price, actual_price, dealer_name, dealer_phone, notes, is_completed, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+		RETURNING id, shop_id, name, category, qty, estimated_price, actual_price, dealer_name, dealer_phone, notes, is_completed, created_at, updated_at
+	`
+
+	batch := &pgx.Batch{}
+	for _, it := range items {
+		cat := it.Category
+		if cat == "" {
+			cat = "General Store"
+		}
+		batch.Queue(query, shopID, it.Name, cat, it.Qty, it.EstimatedPrice, it.ActualPrice, it.DealerName, it.DealerPhone, it.Notes, it.IsCompleted)
+	}
+
+	br := tx.SendBatch(ctx, batch)
+	defer br.Close()
+
+	created := make([]*model.ProcurementItem, 0, len(items))
+	for range items {
+		var res model.ProcurementItem
+		err := br.QueryRow().Scan(
+			&res.ID, &res.ShopID, &res.Name, &res.Category, &res.Qty,
+			&res.EstimatedPrice, &res.ActualPrice, &res.DealerName, &res.DealerPhone,
+			&res.Notes, &res.IsCompleted, &res.CreatedAt, &res.UpdatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan batch procurement item: %w", err)
+		}
+		created = append(created, &res)
+	}
+
+	if err := br.Close(); err != nil {
+		return nil, fmt.Errorf("failed to close batch: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit batch procurement: %w", err)
+	}
+
+	return created, nil
 }
 
 // Update modifies an existing procurement item.
