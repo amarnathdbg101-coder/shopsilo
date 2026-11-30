@@ -24,7 +24,10 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		// 5. Modern Permissions-Policy
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), payment=()")
 
-		// 6. Strict-Transport-Security (HSTS) for HTTPS & SSL-terminated reverse proxies
+		// 6. Cross-Domain Policy Shield
+		w.Header().Set("X-Permitted-Cross-Domain-Policies", "none")
+
+		// 7. Strict-Transport-Security (HSTS) for HTTPS & SSL-terminated reverse proxies
 		isTLS := r.TLS != nil ||
 			strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") ||
 			strings.Contains(r.Header.Get("CF-Visitor"), "https")

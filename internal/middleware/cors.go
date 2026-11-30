@@ -9,12 +9,13 @@ import (
 // CORS handles Cross-Origin Resource Sharing and injects standard Security Headers
 func CORS(next http.Handler) http.Handler {
 	allowedOriginsEnv := os.Getenv("ALLOWED_ORIGINS")
-	var allowedList []string
+	allowedMap := make(map[string]bool)
+
 	if allowedOriginsEnv != "" && allowedOriginsEnv != "*" {
 		for _, o := range strings.Split(allowedOriginsEnv, ",") {
-			trimmed := strings.TrimSpace(o)
+			trimmed := strings.ToLower(strings.TrimSpace(o))
 			if trimmed != "" {
-				allowedList = append(allowedList, trimmed)
+				allowedMap[trimmed] = true
 			}
 		}
 	}
@@ -33,7 +34,6 @@ func CORS(next http.Handler) http.Handler {
 		if allowedOriginsEnv == "" || allowedOriginsEnv == "*" || isLocalhost {
 			if origin != "" {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				// Only allow credentials on explicit whitelist or localhost, never wildcard
 				if isLocalhost {
 					w.Header().Set("Access-Control-Allow-Credentials", "true")
 				}
@@ -42,16 +42,9 @@ func CORS(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", "*")
 			}
 		} else {
-			// Production whitelist mode
-			matched := false
-			for _, allowed := range allowedList {
-				if strings.EqualFold(origin, allowed) {
-					matched = true
-					break
-				}
-			}
-
-			if matched {
+			// Production O(1) whitelist map lookup
+			lowerOrigin := strings.ToLower(origin)
+			if allowedMap[lowerOrigin] {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
@@ -60,6 +53,7 @@ func CORS(next http.Handler) http.Handler {
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, X-Device-Fingerprint, X-Idempotency-Key, Idempotency-Key, X-Timezone, X-Timezone-Offset")
+		w.Header().Set("Access-Control-Expose-Headers", "ETag, Content-Length, Content-Disposition, X-Idempotency-Key")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 
 		// 2. Production Security Headers

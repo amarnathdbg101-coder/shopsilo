@@ -25,6 +25,8 @@ type Claims struct {
 }
 
 func JWTAuth(secret string) func(http.Handler) http.Handler {
+	secretBytes := []byte(secret)
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
@@ -39,7 +41,7 @@ func JWTAuth(secret string) func(http.Handler) http.Handler {
 			}
 
 			if authHeader == "" {
-				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"error":"missing authorization header"}`))
 				return
@@ -47,7 +49,7 @@ func JWTAuth(secret string) func(http.Handler) http.Handler {
 
 			parts := strings.SplitN(authHeader, " ", 2)
 			if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
-				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"error":"invalid authorization header format"}`))
 				return
@@ -60,11 +62,11 @@ func JWTAuth(secret string) func(http.Handler) http.Handler {
 				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 					return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 				}
-				return []byte(secret), nil
+				return secretBytes, nil
 			})
 
 			if err != nil || !token.Valid {
-				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"error":"invalid or expired token"}`))
 				return
@@ -79,6 +81,8 @@ func JWTAuth(secret string) func(http.Handler) http.Handler {
 // OptionalJWTAuth validates JWT token if present, attaching Claims to request context.
 // Allows unauthenticated guest requests to proceed with claims = nil.
 func OptionalJWTAuth(secret string) func(http.Handler) http.Handler {
+	secretBytes := []byte(secret)
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
@@ -110,7 +114,7 @@ func OptionalJWTAuth(secret string) func(http.Handler) http.Handler {
 				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 					return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 				}
-				return []byte(secret), nil
+				return secretBytes, nil
 			})
 
 			if err == nil && token.Valid {

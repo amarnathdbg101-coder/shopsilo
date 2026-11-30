@@ -1,49 +1,70 @@
 package middleware
 
 import (
-	"log"
 	"net/http"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
 
-// New initializes and returns a configured *zap.Logger
-func New() *zap.Logger {
-	var config zap.Config
-	if os.Getenv("ENV") == "production" {
-		config = zap.NewProductionConfig()
-	} else {
-		config = zap.NewDevelopmentConfig()
-		config.EncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
-	}
+var (
+	globalLogger     *zap.Logger
+	globalLoggerOnce sync.Once
+)
 
-	logger, err := config.Build()
-	if err != nil {
-		// Fallback to basic logger if build fails
-		return zap.NewExample()
-	}
-	return logger
+// New initializes and returns a configured singleton *zap.Logger
+func New() *zap.Logger {
+	globalLoggerOnce.Do(func() {
+		var config zap.Config
+		if strings.ToLower(os.Getenv("ENV")) == "production" {
+			config = zap.NewProductionConfig()
+			config.EncoderConfig.TimeKey = "ts"
+			config.EncoderConfig.EncodeTime = zapcore.EpochMillisTimeEncoder
+		} else {
+			config = zap.NewDevelopmentConfig()
+			config.EncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
+		}
+
+		logger, err := config.Build()
+		if err != nil {
+			globalLogger = zap.NewExample()
+			return
+		}
+		globalLogger = logger
+	})
+
+	return globalLogger
 }
 
-
+// Logger intercepts HTTP requests and emits high-performance structured Zap logs.
 func Logger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
+	logger := New()
 
-		// Wrap response writer to capture status code
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Noise Filter: Skip logging for automated health check probes
+		if r.URL.Path == "/health" || r.URL.Path == "/ping" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		start := time.Now()
 		wrapped := &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 
 		next.ServeHTTP(wrapped, r)
 
-		log.Printf("[%s] %s %s %d %s",
-			time.Now().Format("2006-01-02 15:04:05"),
-			r.Method,
-			r.URL.Path,
-			wrapped.statusCode,
-			time.Since(start),
+		duration := time.Since(start)
+
+		logger.Info("http_request",
+			zap.String("method", r.Method),
+			zap.String("path", r.URL.Path),
+			zap.Int("status", wrapped.statusCode),
+			zap.Int64("duration_ms", duration.Milliseconds()),
+			zap.String("ip", ExtractIP(r)),
+			zap.String("user_agent", r.UserAgent()),
 		)
 	})
 }
@@ -56,4 +77,11 @@ type responseWriter struct {
 func (rw *responseWriter) WriteHeader(code int) {
 	rw.statusCode = code
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+// Flush implements http.Flusher forwarding for SSE streaming and WebSockets.
+func (rw *responseWriter) Flush() {
+	if flusher, ok := rw.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }

@@ -121,16 +121,6 @@ func NewFeatureRegistry() *FeatureRegistry {
 		Version:     "v2.0.0",
 	})
 
-	// 9. Cash Drawer Shift Accountability
-	r.Register(FeatureDescriptor{
-		Key:         "cash_drawer",
-		Name:        "Cash Drawer Shift Accountability",
-		Category:    "Cash Management",
-		Description: "Cashier open/close sessions, safe drops, petty expenses, and drawer discrepancy audit",
-		Status:      FeatureStatusActive,
-		Version:     "v2.0.0",
-	})
-
 	// 10. Damage & Expiry Claims Vault
 	r.Register(FeatureDescriptor{
 		Key:         "damage_claims",

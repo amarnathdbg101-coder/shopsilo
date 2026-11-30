@@ -49,9 +49,8 @@ func setupMilestone5Test(t *testing.T) (*pgxpool.Pool, *services.EODPDFService, 
 	logger, _ := zap.NewDevelopment()
 	shopRepo := repository.NewShopRepo(pool, logger)
 	posRepo := repository.NewPOSRepo(pool, logger)
-	drawerRepo := repository.NewCashDrawerRepo(pool, logger)
 
-	pdfService := services.NewEODPDFService(shopRepo, posRepo, drawerRepo, logger)
+	pdfService := services.NewEODPDFService(shopRepo, posRepo, logger)
 
 	var ownerUserID string
 	err = pool.QueryRow(context.Background(), "SELECT user_id FROM shops WHERE is_active = true LIMIT 1;").Scan(&ownerUserID)

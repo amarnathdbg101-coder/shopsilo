@@ -36,10 +36,8 @@ func RouteSetup(c *app.Container) chi.Router {
 	aic := c.Controllers.AI
 	posc := c.Controllers.POS
 	wsc := c.Controllers.WebSocket
-	staffc := c.Controllers.Staff
 	locationc := c.Controllers.Location
 	marginc := c.Controllers.Margin
-	drawerc := c.Controllers.CashDrawer
 	scanc := c.Controllers.ScanAndGo
 	claimc := c.Controllers.DamageClaim
 	returnLookupc := c.Controllers.ReturnLookup
@@ -113,7 +111,6 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Post("/verify-otp", uc.VerifyRegistrationOTP)     // Both
 		r.Post("/register", uc.Register)                   // Both
 		r.Post("/login", uc.Login)                         // Both
-		r.Post("/staff-login", staffc.StaffLogin)           // Shop
 		r.Post("/google", uc.GoogleLogin)                   // Both
 		r.Post("/forgot-password", uc.ForgotPassword)       // Both
 		r.Post("/forget-password", uc.ForgotPassword)       // Both
@@ -206,14 +203,6 @@ func RouteSetup(c *app.Container) chi.Router {
 		sub.Delete("/pos/hotkeys/{id}", marginc.DeleteHotkey)
 		sub.Post("/pos/hotkeys/auto-populate", marginc.AutoPopulateHotkeys)
 
-		// Cash Drawer Shift Accountability & Drawer Telemetry
-		sub.Get("/pos/drawer/current", drawerc.GetCurrentStatus)
-		sub.Post("/pos/drawer/open", drawerc.OpenSession)
-		sub.Post("/pos/drawer/close", drawerc.CloseSession)
-		sub.Post("/pos/drawer/safe-drop", drawerc.RecordSafeDrop)
-		sub.Post("/pos/drawer/expense", drawerc.RecordPettyExpense)
-		sub.Get("/pos/drawer/history", drawerc.ListHistory)
-
 		// Scan & Go Counter Verification & 1-Tap Checkout
 		sub.Get("/pos/scan-go/verify/{code}", scanc.VerifyAtCounter)
 		sub.Post("/pos/scan-go/convert/{code}", scanc.ConvertToBill)
@@ -287,12 +276,6 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Get("/shop/dashboard", sc.GetMerchantDashboard)
 		r.Get("/shop/digest", sc.GetDailyDigest)
 		r.Patch("/shop/status", sc.ToggleStatus)
-
-		// Merchant Staff Sub-Accounts
-		r.Get("/staff", staffc.ListStaff)
-		r.Post("/staff", staffc.CreateStaff)
-		r.Put("/staff/{id}", staffc.UpdateStaff)
-		r.Delete("/staff/{id}", staffc.DeleteStaff)
 
 		// Merchant Store Analytics
 		r.Get("/analytics/profit", ac.GetMonthlyProfit)
@@ -413,12 +396,6 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Post("/shops/me/restore", sc.RestoreMyShop)                                           // Shop
 		r.Get("/shops/me/ws", wsc.ServeShopWebSocket)                                            // Shop
 		r.With(middleware.UploadRateLimiter.Middleware()).Post("/shops/me/images", upc.UploadShopImages) // Shop
-
-		// Shop Staff & Cashier sub-accounts
-		r.Get("/shops/me/staff", staffc.ListStaff)             // Shop
-		r.Post("/shops/me/staff", staffc.CreateStaff)           // Shop
-		r.Put("/shops/me/staff/{id}", staffc.UpdateStaff)       // Shop
-		r.Delete("/shops/me/staff/{id}", staffc.DeleteStaff)    // Shop
 
 		// Shop Product & Category management
 		r.Get("/shops/me/categories", catc.ListMyShopCategories)                                           // Shop

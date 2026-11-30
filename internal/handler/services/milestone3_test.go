@@ -65,10 +65,8 @@ func setupMilestone3Test(t *testing.T) *milestone3TestHarness {
 	productRepo := repository.NewProductRepo(pool, logger)
 	khataRepo := repository.NewKhataRepo(pool, logger)
 	posRepo := repository.NewPOSRepo(pool, logger)
-	drawerRepo := repository.NewCashDrawerRepo(pool, logger)
 
 	posService := services.NewPOSService(posRepo, shopRepo, productRepo, khataRepo)
-	posService.SetDrawerRepo(drawerRepo)
 
 	scanRepo := repository.NewScanAndGoRepo(pool, logger)
 	scanService := services.NewScanAndGoService(scanRepo, shopRepo, productRepo, posService, logger)

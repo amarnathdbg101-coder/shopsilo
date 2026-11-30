@@ -250,12 +250,15 @@ func (r *UserRepo) FindByEmailOrPhone(ctx context.Context, identifier string) (*
 		return nil, ErrUserNotFound
 	}
 
-	digits := ""
-	for _, ch := range trimmed {
-		if ch >= '0' && ch <= '9' {
-			digits += string(ch)
+	var digitsBuf strings.Builder
+	digitsBuf.Grow(12)
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if c >= '0' && c <= '9' {
+			digitsBuf.WriteByte(c)
 		}
 	}
+	digits := digitsBuf.String()
 	if len(digits) > 10 {
 		digits = digits[len(digits)-10:]
 	}

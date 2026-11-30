@@ -1,4 +1,4 @@
-//Package worker
+// Package worker provides background task processing.
 package worker
 
 import (
@@ -10,7 +10,15 @@ import (
 	"go.uber.org/zap"
 )
 
+// StartBackupWorker executes an automated full database Gzip backup dump to Cloudflare R2 every 24 hours.
 func StartBackupWorker(ctx context.Context, db *pgxpool.Pool, logger *zap.Logger) {
+	if db == nil {
+		return
+	}
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Error("database backup worker recovered from panic", zap.Any("panic", r))

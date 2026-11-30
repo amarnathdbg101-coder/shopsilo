@@ -129,7 +129,6 @@ type OrderSagaOrchestrator struct {
 	posRepo     *repository.POSRepo
 	shopRepo    *repository.ShopRepo
 	productRepo *repository.ProductRepo
-	drawerRepo  *repository.CashDrawerRepo
 	khataRepo   *repository.KhataRepo
 	logger      *zap.Logger
 }
@@ -139,7 +138,6 @@ func NewOrderSagaOrchestrator(
 	posRepo *repository.POSRepo,
 	shopRepo *repository.ShopRepo,
 	productRepo *repository.ProductRepo,
-	drawerRepo *repository.CashDrawerRepo,
 	khataRepo *repository.KhataRepo,
 	logger *zap.Logger,
 ) *OrderSagaOrchestrator {
@@ -150,7 +148,6 @@ func NewOrderSagaOrchestrator(
 		posRepo:     posRepo,
 		shopRepo:    shopRepo,
 		productRepo: productRepo,
-		drawerRepo:  drawerRepo,
 		khataRepo:   khataRepo,
 		logger:      logger,
 	}
@@ -184,7 +181,6 @@ func (o *OrderSagaOrchestrator) Execute(ctx context.Context, input OrderCheckout
 		shop         *model.Shop
 		saleResponse *dto.POSSaleResponse
 		billCreated  *model.POSBill
-		cashRecorded float64
 		stepLogs     []string
 	)
 
@@ -239,9 +235,6 @@ func (o *OrderSagaOrchestrator) Execute(ctx context.Context, input OrderCheckout
 				RedeemLoyaltyPoints: input.RedeemLoyaltyPoints,
 			}
 			posService := NewPOSService(o.posRepo, o.shopRepo, o.productRepo, o.khataRepo)
-			if o.drawerRepo != nil {
-				posService.SetDrawerRepo(o.drawerRepo)
-			}
 			resp, err := posService.CreateSale(ctx, input.ShopOwnerUserID, saleReq)
 			if err != nil {
 				return fmt.Errorf("sale creation failed: %w", err)
@@ -268,34 +261,6 @@ func (o *OrderSagaOrchestrator) Execute(ctx context.Context, input OrderCheckout
 	// -------------------------------------------------------------
 	// STEP 3: Synchronize Physical Cash Drawer Register
 	// -------------------------------------------------------------
-	coord.AddStep(
-		"SyncCashDrawer",
-		func(ctx context.Context) error {
-			if o.drawerRepo == nil || billCreated == nil || shop == nil {
-				return nil
-			}
-			if billCreated.CashAmount > 0 || billCreated.PaymentMethod == "cash" {
-				cashToRecord := billCreated.CashAmount
-				if cashToRecord <= 0 && billCreated.PaymentMethod == "cash" {
-					cashToRecord = billCreated.TotalAmount
-				}
-				cashRecorded = cashToRecord
-				return o.drawerRepo.AddCashSale(ctx, shop.ID, billCreated.ID, input.ShopOwnerUserID, cashToRecord)
-			}
-			return nil
-		},
-		func(ctx context.Context) error {
-			// COMPENSATION: Deduct voided cash from drawer register
-			if cashRecorded > 0 && shop != nil && billCreated != nil && o.drawerRepo != nil {
-				o.logger.Warn("Compensating cash drawer: adjusting voided cash sale", zap.Float64("amount", cashRecorded))
-				if err := o.drawerRepo.AddCashSale(ctx, shop.ID, billCreated.ID, input.ShopOwnerUserID, -cashRecorded); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-	)
-
 	// -------------------------------------------------------------
 	// STEP 4: Real-time Storefront & Counter Alerts
 	// -------------------------------------------------------------

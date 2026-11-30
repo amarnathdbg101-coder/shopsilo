@@ -74,7 +74,7 @@ func TestContainer_InitializationAndWiring(t *testing.T) {
 func TestFeatureRegistry_Discovery(t *testing.T) {
 	registry := NewFeatureRegistry()
 
-	// Verify all 13 core platform features are active
+	// Verify all core platform features are active
 	coreKeys := []string{
 		"ai_vision_ocr",
 		"pos_billing",
@@ -83,7 +83,6 @@ func TestFeatureRegistry_Discovery(t *testing.T) {
 		"inventory_procurement",
 		"scan_and_go",
 		"batch_radar",
-		"cash_drawer",
 		"damage_claims",
 		"multi_godown",
 		"loyalty_offers",
@@ -101,8 +100,8 @@ func TestFeatureRegistry_Discovery(t *testing.T) {
 	}
 
 	all := registry.ListAll()
-	if len(all) < 12 {
-		t.Fatalf("expected at least 12 registered features, got %d", len(all))
+	if len(all) < 11 {
+		t.Fatalf("expected at least 11 registered features, got %d", len(all))
 	}
 
 	// Test HTTP discovery response
@@ -126,7 +125,7 @@ func TestFeatureRegistry_Discovery(t *testing.T) {
 		t.Fatalf("failed to decode features JSON: %v", err)
 	}
 
-	if !resp.Success || resp.Data.TotalFeatures < 13 {
+	if !resp.Success || resp.Data.TotalFeatures < 12 {
 		t.Fatalf("unexpected JSON payload: %+v", resp)
 	}
 

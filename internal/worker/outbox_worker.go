@@ -17,8 +17,15 @@ type OutboxEvent struct {
 	Payload   []byte `json:"payload"`
 }
 
-// StartOutboxWorker runs an atomic Background Event Dispatcher (Transactional Outbox Pattern)
+// StartOutboxWorker runs an atomic Background Event Dispatcher (Transactional Outbox Pattern).
 func StartOutboxWorker(ctx context.Context, db *pgxpool.Pool, logger *zap.Logger) {
+	if db == nil {
+		return
+	}
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Error("outbox worker recovered from panic", zap.Any("panic", r))
@@ -42,6 +49,10 @@ func StartOutboxWorker(ctx context.Context, db *pgxpool.Pool, logger *zap.Logger
 }
 
 func processOutboxEvents(ctx context.Context, db *pgxpool.Pool, wsHub *services.WebSocketHub) {
+	if db == nil || wsHub == nil {
+		return
+	}
+
 	defer func() {
 		if r := recover(); r != nil {
 			// Catch panic in single tick without killing background worker loop

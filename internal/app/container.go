@@ -26,10 +26,8 @@ type Repositories struct {
 	Loyalty      *repository.LoyaltyRepo
 	Telemetry    *repository.TelemetryRepo
 	POS          *repository.POSRepo
-	Staff        *repository.StaffRepo
 	Location     *repository.LocationRepo
 	Hotkey       *repository.HotkeyRepo
-	CashDrawer   *repository.CashDrawerRepo
 	ScanAndGo    *repository.ScanAndGoRepo
 	DamageClaim  *repository.DamageClaimRepo
 	ReturnLookup *repository.ReturnLookupRepo
@@ -60,10 +58,8 @@ type Services struct {
 	Telemetry    *services.TelemetryService
 	AI           *services.AIService
 	POS          *services.POSService
-	Staff        *services.StaffService
 	Location     *services.LocationService
 	Margin       *services.MarginService
-	CashDrawer   *services.CashDrawerService
 	ScanAndGo    *services.ScanAndGoService
 	DamageClaim  *services.DamageClaimService
 	ReturnLookup *services.ReturnLookupService
@@ -97,10 +93,8 @@ type Controllers struct {
 	AI            *controller.AIController
 	POS           *controller.POSController
 	WebSocket     *controller.WebSocketController
-	Staff         *controller.StaffController
 	Location      *controller.LocationController
 	Margin        *controller.MarginController
-	CashDrawer    *controller.CashDrawerController
 	ScanAndGo     *controller.ScanAndGoController
 	DamageClaim   *controller.DamageClaimController
 	ReturnLookup  *controller.ReturnLookupController
@@ -142,10 +136,8 @@ func NewContainer(db *pgxpool.Pool, logger *zap.Logger) *Container {
 		Loyalty:      repository.NewLoyaltyRepo(db, logger),
 		Telemetry:    repository.NewTelemetryRepo(db, logger),
 		POS:          repository.NewPOSRepo(db, logger),
-		Staff:        repository.NewStaffRepo(db, logger),
 		Location:     repository.NewLocationRepo(db, logger),
 		Hotkey:       repository.NewHotkeyRepo(db, logger),
-		CashDrawer:   repository.NewCashDrawerRepo(db, logger),
 		ScanAndGo:    repository.NewScanAndGoRepo(db, logger),
 		DamageClaim:  repository.NewDamageClaimRepo(db, logger),
 		ReturnLookup: repository.NewReturnLookupRepo(db, logger),
@@ -159,7 +151,6 @@ func NewContainer(db *pgxpool.Pool, logger *zap.Logger) *Container {
 
 	// 2. Initialize Services (Domain Business Logic Layer)
 	posService := services.NewPOSService(repos.POS, repos.Shop, repos.Product, repos.Khata)
-	posService.SetDrawerRepo(repos.CashDrawer)
 
 	svcs := &Services{
 		User:         services.NewUserService(repos.User),
@@ -179,16 +170,14 @@ func NewContainer(db *pgxpool.Pool, logger *zap.Logger) *Container {
 		Telemetry:    services.NewTelemetryService(repos.Telemetry),
 		AI:           services.NewAIService(repos.Shop),
 		POS:          posService,
-		Staff:        services.NewStaffService(repos.Staff, repos.Shop),
 		Location:     services.NewLocationService(repos.Location, repos.Shop, repos.Product),
 		Margin:       services.NewMarginService(repos.Shop, repos.Hotkey, logger),
-		CashDrawer:   services.NewCashDrawerService(repos.Shop, repos.CashDrawer, logger),
 		ScanAndGo:    services.NewScanAndGoService(repos.ScanAndGo, repos.Shop, repos.Product, posService, logger),
 		DamageClaim:  services.NewDamageClaimService(repos.DamageClaim, repos.Shop, logger),
 		ReturnLookup: services.NewReturnLookupService(repos.ReturnLookup, repos.Shop, logger),
 		Batch:        services.NewBatchService(repos.Batch, repos.Shop, repos.Product, logger),
 		MicroPlan:    services.NewMicroPlanService(repos.MicroPlan, repos.Shop, repos.User, repos.Khata, logger),
-		EODPDF:       services.NewEODPDFService(repos.Shop, repos.POS, repos.CashDrawer, logger),
+		EODPDF:       services.NewEODPDFService(repos.Shop, repos.POS, logger),
 		AppVersion:   services.NewAppVersionService(repos.AppVersion, logger),
 		Copilot:      services.NewCopilotService(repos.Copilot, repos.Shop, logger),
 		MasterCatalog: services.NewMasterCatalogService(repos.MasterCatalog, repos.Shop, logger),
@@ -230,10 +219,8 @@ func NewContainer(db *pgxpool.Pool, logger *zap.Logger) *Container {
 		AI:            controller.NewAIController(svcs.AI),
 		POS:           controller.NewPOSController(svcs.POS),
 		WebSocket:     controller.NewWebSocketController(svcs.Shop, logger),
-		Staff:         controller.NewStaffController(svcs.Staff),
 		Location:      controller.NewLocationController(svcs.Location),
 		Margin:        controller.NewMarginController(svcs.Margin),
-		CashDrawer:    controller.NewCashDrawerController(svcs.CashDrawer),
 		ScanAndGo:     controller.NewScanAndGoController(svcs.ScanAndGo),
 		DamageClaim:   controller.NewDamageClaimController(svcs.DamageClaim),
 		ReturnLookup:  controller.NewReturnLookupController(svcs.ReturnLookup),

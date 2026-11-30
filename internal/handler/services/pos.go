@@ -26,11 +26,6 @@ type POSService struct {
 	shopRepo    *repository.ShopRepo
 	productRepo *repository.ProductRepo
 	khataRepo   *repository.KhataRepo
-	drawerRepo  *repository.CashDrawerRepo
-}
-
-func (s *POSService) SetDrawerRepo(drawerRepo *repository.CashDrawerRepo) {
-	s.drawerRepo = drawerRepo
 }
 
 func NewPOSService(posRepo *repository.POSRepo, shopRepo *repository.ShopRepo, productRepo *repository.ProductRepo, khataRepo *repository.KhataRepo) *POSService {
@@ -135,7 +130,7 @@ func calculateParkedCartTotal(items []dto.POSSaleItemRequest, products map[strin
 
 // CreateSaleSaga coordinates order checkout using distributed saga orchestration with automatic reverse compensation on failure.
 func (s *POSService) CreateSaleSaga(ctx context.Context, shopOwnerUserID string, input dto.CreatePOSSaleRequest) (*dto.POSSaleResponse, error) {
-	orchestrator := NewOrderSagaOrchestrator(s.posRepo, s.shopRepo, s.productRepo, s.drawerRepo, s.khataRepo, nil)
+	orchestrator := NewOrderSagaOrchestrator(s.posRepo, s.shopRepo, s.productRepo, s.khataRepo, nil)
 	result, err := orchestrator.Execute(ctx, OrderCheckoutSagaInput{
 		ShopOwnerUserID:     shopOwnerUserID,
 		CustomerPhone:       input.CustomerPhone,
@@ -392,15 +387,6 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 	}
 
 	InvalidateAnalyticsCache(shop.ID)
-
-	// Telemetry: Synchronize physical cash received with active shift drawer
-	if s.drawerRepo != nil && (createdBill.CashAmount > 0 || createdBill.PaymentMethod == "cash") {
-		cashToRecord := createdBill.CashAmount
-		if cashToRecord <= 0 && createdBill.PaymentMethod == "cash" {
-			cashToRecord = createdBill.TotalAmount
-		}
-		_ = s.drawerRepo.AddCashSale(ctx, shop.ID, createdBill.ID, shopOwnerUserID, cashToRecord)
-	}
 
 	wsHub := GetWebSocketHub(nil)
 	wsHub.BroadcastToShop(shop.ID, "POS_SALE_COMPLETED", map[string]interface{}{

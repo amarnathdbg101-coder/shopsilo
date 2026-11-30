@@ -18,10 +18,9 @@ import (
 // EODPDFService renders high-speed, lightweight executive PDF reports using pure Go (gopdf).
 // Zero headless Chrome processes, zero external OS dependencies, zero memory spikes.
 type EODPDFService struct {
-	shopRepo   *repository.ShopRepo
-	posRepo    *repository.POSRepo
-	drawerRepo *repository.CashDrawerRepo
-	logger     *zap.Logger
+	shopRepo *repository.ShopRepo
+	posRepo  *repository.POSRepo
+	logger   *zap.Logger
 }
 
 // ChromedpPDFService is maintained as a type alias for 100% backward compatibility.
@@ -31,14 +30,12 @@ type ChromedpPDFService = EODPDFService
 func NewEODPDFService(
 	shopRepo *repository.ShopRepo,
 	posRepo *repository.POSRepo,
-	drawerRepo *repository.CashDrawerRepo,
 	logger *zap.Logger,
 ) *EODPDFService {
 	return &EODPDFService{
-		shopRepo:   shopRepo,
-		posRepo:    posRepo,
-		drawerRepo: drawerRepo,
-		logger:     logger,
+		shopRepo: shopRepo,
+		posRepo:  posRepo,
+		logger:   logger,
 	}
 }
 
@@ -46,10 +43,9 @@ func NewEODPDFService(
 func NewChromedpPDFService(
 	shopRepo *repository.ShopRepo,
 	posRepo *repository.POSRepo,
-	drawerRepo *repository.CashDrawerRepo,
 	logger *zap.Logger,
 ) *ChromedpPDFService {
-	return NewEODPDFService(shopRepo, posRepo, drawerRepo, logger)
+	return NewEODPDFService(shopRepo, posRepo, logger)
 }
 
 // GenerateEndOfDayPLPDF generates an executive End-of-Day P&L statement PDF for the merchant.

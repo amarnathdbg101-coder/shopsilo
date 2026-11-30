@@ -50,39 +50,8 @@ func TestModule4OpsValidation_2000StressCases(t *testing.T) {
 		}
 	}
 
-	// 2. 700 Cash Drawer & Procurement validation cases
+	// 2. 700 Procurement validation cases
 	for i := 0; i < 700; i++ {
-		opening := float64(rng.Intn(10000) - 500)
-		var thr *float64
-		if i%5 == 0 {
-			v := float64(rng.Intn(5000) - 500)
-			thr = &v
-		}
-		if i%11 == 0 {
-			opening = math.NaN()
-		}
-		err := validateOpenDrawerInput(dto.OpenDrawerSessionRequest{
-			OpeningCash:       opening,
-			SafeDropThreshold: thr,
-		})
-		badOpen := math.IsNaN(opening) || math.IsInf(opening, 0) || opening < 0 ||
-			(thr != nil && (math.IsNaN(*thr) || math.IsInf(*thr, 0) || *thr <= 0))
-		if badOpen && err == nil {
-			t.Fatalf("drawer open case %d: expected error", i)
-		}
-		if !badOpen && err != nil {
-			t.Fatalf("drawer open case %d: unexpected error: %v", i, err)
-		}
-
-		amt := float64(rng.Intn(5000) - 200)
-		if i%9 == 0 {
-			amt = math.Inf(-1)
-		}
-		amtErr := validateDrawerAmount(amt, "test")
-		if (math.IsNaN(amt) || math.IsInf(amt, 0) || amt <= 0) != (amtErr != nil) {
-			t.Fatalf("drawer amount case %d: mismatch for %v", i, amt)
-		}
-
 		est := float64(rng.Intn(1000) - 50)
 		act := float64(rng.Intn(1000) - 50)
 		procErr := validateProcurementPrices(est, act)
