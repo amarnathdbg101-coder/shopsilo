@@ -76,9 +76,16 @@ func SetCachedPDF(key string, data []byte, ttl time.Duration) {
 
 // RenderPDFWithConcurrencyLimit executes a single PDF generator function within a bounded concurrency semaphore pool of 5 workers.
 func RenderPDFWithConcurrencyLimit(ctx context.Context, renderFunc func() ([]byte, error)) ([]byte, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
 	select {
 	case pdfSemaphore <- struct{}{}:
 		defer func() { <-pdfSemaphore }()
+		if ctx != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return renderFunc()
 	case <-time.After(15 * time.Second):
 		return nil, fmt.Errorf("pdf generator service busy, please try again in a moment")
@@ -105,6 +112,10 @@ func RenderBatchPDFsConcurrently(ctx context.Context, jobs []BatchPDFJob) ([]Bat
 		return nil, nil
 	}
 
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
 	results := make([]BatchPDFResult, len(jobs))
 	resultsChan := make(chan struct {
 		index int
@@ -117,6 +128,17 @@ func RenderBatchPDFsConcurrently(ctx context.Context, jobs []BatchPDFJob) ([]Bat
 		wg.Add(1)
 		go func(idx int, j BatchPDFJob) {
 			defer wg.Done()
+
+			if ctx != nil && ctx.Err() != nil {
+				resultsChan <- struct {
+					index int
+					res   BatchPDFResult
+				}{
+					index: idx,
+					res: BatchBatchPDFResult(j.ID, nil, ctx.Err()),
+				}
+				return
+			}
 
 			pdfBytes, err := RenderPDFWithConcurrencyLimit(ctx, j.RenderFunc)
 			resultsChan <- struct {
@@ -141,4 +163,8 @@ func RenderBatchPDFsConcurrently(ctx context.Context, jobs []BatchPDFJob) ([]Bat
 	}
 
 	return results, nil
+}
+
+func BatchBatchPDFResult(id string, data []byte, err error) BatchPDFResult {
+	return BatchPDFResult{ID: id, Data: data, Err: err}
 }

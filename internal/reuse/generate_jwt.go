@@ -16,11 +16,13 @@ const (
 	// sessionTokenExpiry is how long a login session JWT stays valid.
 	sessionTokenExpiry = 30 * 24 * time.Hour // 30 days
 
+	// maxRefreshGracePeriod is the hard upper limit beyond expiration during which a refresh is accepted (60 days).
+	maxRefreshGracePeriod = 60 * 24 * time.Hour
+
 	// shortTokenExpiry is for reset-password and phone-verification tokens.
 	shortTokenExpiry = 15 * time.Minute
 
 	// jwtIssuer is the "iss" claim — identifies OUR backend as the token source.
-	// Verifiers can reject tokens issued by other services.
 	jwtIssuer = "shopsilo"
 
 	// purposePhoneRegistration is the fixed purpose claim for phone verification tokens.
@@ -28,15 +30,16 @@ const (
 )
 
 var (
-	errEmptyUserID    = errors.New("user_id must not be empty")
-	errEmptyEmail     = errors.New("email must not be empty")
-	errEmptyRole      = errors.New("role must not be empty")
-	errEmptyPhone     = errors.New("phone must not be empty")
-	errEmptyVerifID   = errors.New("verification_id must not be empty")
-	errEmptySecret    = errors.New("signing secret must not be empty")
-	errMissingUserID  = errors.New("missing user_id in token")
-	errInvalidToken   = errors.New("invalid or expired token")
-	errInvalidSigning = errors.New("unexpected signing method")
+	errEmptyUserID     = errors.New("user_id must not be empty")
+	errEmptyEmail      = errors.New("email must not be empty")
+	errEmptyRole       = errors.New("role must not be empty")
+	errEmptyPhone      = errors.New("phone must not be empty")
+	errEmptyVerifID    = errors.New("verification_id must not be empty")
+	errEmptySecret     = errors.New("signing secret must not be empty")
+	errMissingUserID   = errors.New("missing user_id in token")
+	errInvalidToken    = errors.New("invalid or expired token")
+	errInvalidSigning  = errors.New("unexpected signing method")
+	errRefreshExceeded = errors.New("session token has exceeded maximum refresh window; please sign in again")
 )
 
 // ---------------------------------------------------------------------------
@@ -44,8 +47,6 @@ var (
 // ---------------------------------------------------------------------------
 
 // SessionClaims is the typed claims struct for login session JWTs.
-// Using typed claims instead of MapClaims avoids runtime type-assertions
-// and gives compile-time safety on all fields.
 type SessionClaims struct {
 	UserID string `json:"user_id"`
 	Email  string `json:"email"`
@@ -72,8 +73,6 @@ type PhoneVerificationClaims struct {
 // Shared helpers (DRY)
 // ---------------------------------------------------------------------------
 
-// hmacKeyFunc returns a jwt.Keyfunc that validates HMAC signing method
-// and provides the given key. Reused by every verify/parse function.
 func hmacKeyFunc(key []byte) jwt.Keyfunc {
 	return func(t *jwt.Token) (interface{}, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -83,13 +82,10 @@ func hmacKeyFunc(key []byte) jwt.Keyfunc {
 	}
 }
 
-// signToken creates and signs a JWT with HS256 in one step.
 func signToken(claims jwt.Claims, key []byte) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
 }
 
-// nowClaims returns RegisteredClaims with iat, exp, and iss set consistently
-// from a single time.Now() call — prevents iat/exp clock drift.
 func nowClaims(expiry time.Duration) jwt.RegisteredClaims {
 	now := time.Now()
 	return jwt.RegisteredClaims{
@@ -99,22 +95,19 @@ func nowClaims(expiry time.Duration) jwt.RegisteredClaims {
 	}
 }
 
-// resetSigningKey builds the composite signing key for reset tokens.
-// Using string concat instead of fmt.Sprintf — zero allocation, faster.
 func resetSigningKey(secret, passwordHash string) []byte {
-	return []byte(secret + ":" + passwordHash)
+	buf := make([]byte, 0, len(secret)+1+len(passwordHash))
+	buf = append(buf, secret...)
+	buf = append(buf, ':')
+	buf = append(buf, passwordHash...)
+	return buf
 }
 
 // ---------------------------------------------------------------------------
 // Session JWT (login token)
 // ---------------------------------------------------------------------------
 
-// GenerateJwt creates a signed session JWT for the authenticated user.
-// Token contains user_id, email, role, and standard iss/iat/exp claims.
 func GenerateJwt(userID, email, role string) (string, error) {
-	if userID == "" {
-		return "", errEmptyUserID
-	}
 	if email == "" {
 		return "", errEmptyEmail
 	}
@@ -128,8 +121,12 @@ func GenerateJwt(userID, email, role string) (string, error) {
 		Role:             role,
 		RegisteredClaims: nowClaims(sessionTokenExpiry),
 	}
-	// Subject = user_id for standard JWT interoperability
-	claims.Subject = userID
+
+	if userID != "" {
+		claims.Subject = userID
+	} else {
+		claims.Subject = email
+	}
 
 	return signToken(claims, []byte(getCfg().Jwt))
 }
@@ -138,15 +135,13 @@ func GenerateJwt(userID, email, role string) (string, error) {
 // Token refresh
 // ---------------------------------------------------------------------------
 
-// ParseTokenForRefresh securely validates token signature (even if expired)
-// and extracts user_id for refresh. The signature MUST be valid, but
-// expiration is intentionally skipped so users can refresh expired sessions.
+// ParseTokenForRefresh securely validates token signature and enforces a strict max 60-day refresh grace period.
 func ParseTokenForRefresh(tokenStr string) (string, error) {
 	secret := []byte(getCfg().Jwt)
 	claims := &SessionClaims{}
 
 	token, err := jwt.ParseWithClaims(tokenStr, claims, hmacKeyFunc(secret),
-		jwt.WithoutClaimsValidation(), // allow expired tokens for refresh
+		jwt.WithoutClaimsValidation(), // allow expired tokens within grace period
 	)
 	if err != nil || token == nil || !token.Valid {
 		return "", errors.New("invalid token signature")
@@ -155,6 +150,14 @@ func ParseTokenForRefresh(tokenStr string) (string, error) {
 	if claims.UserID == "" {
 		return "", errMissingUserID
 	}
+
+	// Security Shield: Enforce maximum refresh window (token must not be older than 60 days past expiry)
+	if claims.ExpiresAt != nil {
+		if time.Since(claims.ExpiresAt.Time) > maxRefreshGracePeriod {
+			return "", errRefreshExceeded
+		}
+	}
+
 	return claims.UserID, nil
 }
 
@@ -162,9 +165,6 @@ func ParseTokenForRefresh(tokenStr string) (string, error) {
 // Password reset tokens
 // ---------------------------------------------------------------------------
 
-// GenerateResetToken generates a short-lived (15 min) token tied to the
-// current password hash. If the user's password changes, the token auto-invalidates
-// because the signing key includes the password hash.
 func GenerateResetToken(userID, email, passwordHash, secret string) (string, error) {
 	if userID == "" {
 		return "", errEmptyUserID
@@ -183,8 +183,6 @@ func GenerateResetToken(userID, email, passwordHash, secret string) (string, err
 	return signToken(claims, resetSigningKey(secret, passwordHash))
 }
 
-// VerifyResetToken validates the reset token signature and expiration
-// using the user's current password hash.
 func VerifyResetToken(tokenStr, secret, passwordHash string) (*ResetClaims, error) {
 	key := resetSigningKey(secret, passwordHash)
 	claims := &ResetClaims{}
@@ -197,8 +195,6 @@ func VerifyResetToken(tokenStr, secret, passwordHash string) (*ResetClaims, erro
 	return claims, nil
 }
 
-// ExtractUserIDFromResetToken extracts the user_id without verifying the
-// signature. Used to look up the user's password hash BEFORE full verification.
 func ExtractUserIDFromResetToken(tokenStr string) (string, error) {
 	claims := &ResetClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(tokenStr, claims); err != nil {
@@ -214,8 +210,6 @@ func ExtractUserIDFromResetToken(tokenStr string) (string, error) {
 // Phone verification tokens
 // ---------------------------------------------------------------------------
 
-// GeneratePhoneVerificationToken generates a short-lived (15 min) cryptographically
-// signed token indicating that the specified phone number has been verified via OTP.
 func GeneratePhoneVerificationToken(phone, verificationID, secret string) (string, error) {
 	if phone == "" {
 		return "", errEmptyPhone
@@ -237,8 +231,6 @@ func GeneratePhoneVerificationToken(phone, verificationID, secret string) (strin
 	return signToken(claims, []byte(secret))
 }
 
-// VerifyPhoneVerificationToken verifies the signature, expiration, and
-// claims of a phone verification token.
 func VerifyPhoneVerificationToken(tokenStr, secret string) (*PhoneVerificationClaims, error) {
 	claims := &PhoneVerificationClaims{}
 

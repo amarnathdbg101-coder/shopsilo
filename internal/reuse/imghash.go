@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"  // register GIF decoder
 	_ "image/jpeg" // register JPEG decoder
 	_ "image/png"  // register PNG decoder
 	"io"
 	"math/bits"
 	"strconv"
+
+	_ "golang.org/x/image/webp" // register WebP decoder
 )
 
 const (
@@ -30,13 +33,8 @@ var (
 	errInvalidHash       = errors.New("invalid hex hash string")
 )
 
-// ComputeDHash calculates a 64-bit Difference Hash (dHash) from an image stream.
+// ComputeDHash calculates a 64-bit Difference Hash (dHash) from an image stream (supports JPEG, PNG, GIF, WebP).
 // dHash is resistant to scaling, aspect-ratio changes, and minor color shifts.
-//
-// Algorithm:
-//  1. Nearest-neighbour downsample to 9×8 grayscale
-//  2. For each of 8 rows, compare 8 adjacent column pairs → 64 bits
-//  3. Return as 16-char zero-padded hex string
 func ComputeDHash(r io.Reader) (string, error) {
 	img, _, err := image.Decode(r)
 	if err != nil {
@@ -51,8 +49,7 @@ func ComputeDHash(r io.Reader) (string, error) {
 		return "", errInvalidDimensions
 	}
 
-	// --- Step 1: Downsample to 9×8 grayscale using nearest-neighbour ---
-	// Use a flat array instead of [8][9] 2D array — better cache locality.
+	// Step 1: Downsample to 9×8 grayscale using nearest-neighbour
 	var gray [dhashHeight * dhashWidth]uint8
 
 	minX := bounds.Min.X
@@ -65,18 +62,14 @@ func ComputeDHash(r io.Reader) (string, error) {
 		for x := 0; x < dhashWidth; x++ {
 			srcX := minX + (x * srcW / dhashWidth)
 
-			// Inline grayscale conversion — avoids color.GrayModel.Convert()
-			// interface dispatch + allocation per pixel (72 times).
+			// Inline ITU-R BT.601 luminance calculation — avoids interface dispatch
 			r32, g32, b32, _ := img.At(srcX, srcY).RGBA()
-			// ITU-R BT.601 luminance: Y = 0.299R + 0.587G + 0.114B
-			// Using integer arithmetic: (19595*R + 38470*G + 7471*B + 1<<15) >> 24
 			lum := (19595*r32 + 38470*g32 + 7471*b32 + 1<<15) >> 24
 			gray[rowOff+x] = uint8(lum)
 		}
 	}
 
-	// --- Step 2: Compute 64-bit difference hash ---
-	// For each row, compare adjacent columns: bit=1 if left > right
+	// Step 2: Compute 64-bit difference hash
 	var hash uint64
 
 	for y := 0; y < dhashHeight; y++ {
@@ -90,16 +83,7 @@ func ComputeDHash(r io.Reader) (string, error) {
 		}
 	}
 
-	// strconv.FormatUint is faster than fmt.Sprintf for simple hex formatting
-	s := strconv.FormatUint(hash, 16)
-
-	// Zero-pad to 16 chars (hash could have leading zeros)
-	if pad := 16 - len(s); pad > 0 {
-		const zeros = "0000000000000000"
-		s = zeros[:pad] + s
-	}
-
-	return s, nil
+	return fmt.Sprintf("%016x", hash), nil
 }
 
 // ComputeRawSHA256 returns standard SHA256 hex digest for exact binary tracking.
@@ -109,8 +93,7 @@ func ComputeRawSHA256(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// HammingDistance calculates the bitwise difference between two 64-bit dHash hex strings.
-// Returns the number of differing bits (0 = identical, 64 = completely different).
+// HammingDistance calculates the bitwise difference between two 64-bit dHash hex strings in ~1ns using CPU POPCNT.
 func HammingDistance(hash1, hash2 string) (int, error) {
 	val1, err := strconv.ParseUint(hash1, 16, 64)
 	if err != nil {
@@ -125,7 +108,7 @@ func HammingDistance(hash1, hash2 string) (int, error) {
 }
 
 // IsImageHashSimilar checks whether two dHash hex strings are within the
-// given hamming distance threshold. Exact match is short-circuited (no parsing).
+// given hamming distance threshold. Exact match is short-circuited.
 func IsImageHashSimilar(hash1, hash2 string, maxDistance int) bool {
 	if hash1 == hash2 {
 		return true

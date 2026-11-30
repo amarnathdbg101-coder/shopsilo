@@ -11,13 +11,13 @@ import (
 )
 
 type Config struct {
-	Port      string `koanf:"PORT"`
-	DBURL     string `koanf:"DATABASE_URL"`
-	Jwt       string `koanf:"JWT_SECRET"`
-	Bucket    string `koanf:"R2_BUCKET"`
-	AccessKey string `koanf:"R2_ACCESS_KEY"`
-	SecretKey string `koanf:"R2_SECRET_KEY"`
-	Endpoint  string `koanf:"R2_ENDPOINT"`
+	Port          string   `koanf:"PORT"`
+	DBURL         string   `koanf:"DATABASE_URL"`
+	Jwt           string   `koanf:"JWT_SECRET"`
+	Bucket        string   `koanf:"R2_BUCKET"`
+	AccessKey     string   `koanf:"R2_ACCESS_KEY"`
+	SecretKey     string   `koanf:"R2_SECRET_KEY"`
+	Endpoint      string   `koanf:"R2_ENDPOINT"`
 	PublicURL     string   `koanf:"R2_PUBLIC_URL"`
 	GeminiAPIKeys []string `koanf:"GEMINI_API_KEYS"`
 }
@@ -27,6 +27,7 @@ var (
 	cachedConfig Config
 )
 
+// MustLoad loads configuration variables once into a thread-safe singleton.
 func MustLoad() Config {
 	configOnce.Do(func() {
 		// Load .env file (supports local dev and VPS deployment paths)
@@ -36,36 +37,40 @@ func MustLoad() Config {
 
 		port := os.Getenv("PORT")
 		if port == "" {
-			log.Fatalf("port is required")
+			log.Fatalf("PORT environment variable is required")
 		}
 
 		database := os.Getenv("DATABASE_URL")
 		if database == "" {
-			log.Fatal("database url is require")
+			log.Fatalf("DATABASE_URL environment variable is required")
 		}
+
 		jwt := os.Getenv("JWT_SECRET")
 		if jwt == "" {
-			log.Fatal("jwt is required")
+			log.Fatalf("JWT_SECRET environment variable is required")
 		}
 		if len(jwt) < 16 {
 			log.Printf("[SECURITY WARNING] JWT_SECRET is shorter than 16 characters! Use a strong secret in production.")
 		}
+
 		bucket := os.Getenv("R2_BUCKET")
 		if bucket == "" {
-			log.Fatalf("R2 BUCKET is required")
+			log.Fatalf("R2_BUCKET environment variable is required")
 		}
 
 		accessKey := os.Getenv("R2_ACCESS_KEY")
 		if accessKey == "" {
-			log.Fatalf("R2 BUCKET is required")
+			log.Fatalf("R2_ACCESS_KEY environment variable is required")
 		}
-		secertKey := os.Getenv("R2_SECRET_KEY")
-		if secertKey == "" {
-			log.Fatalf("R2 BUCKET is required")
+
+		secretKey := os.Getenv("R2_SECRET_KEY")
+		if secretKey == "" {
+			log.Fatalf("R2_SECRET_KEY environment variable is required")
 		}
+
 		r2Endpoint := os.Getenv("R2_ENDPOINT")
 		if r2Endpoint == "" {
-			log.Fatalf("R2 BUCKET is required")
+			log.Fatalf("R2_ENDPOINT environment variable is required")
 		}
 
 		cachedConfig = Config{
@@ -74,7 +79,7 @@ func MustLoad() Config {
 			Jwt:           jwt,
 			AccessKey:     accessKey,
 			Endpoint:      r2Endpoint,
-			SecretKey:     secertKey,
+			SecretKey:     secretKey,
 			Bucket:        bucket,
 			PublicURL:     os.Getenv("R2_PUBLIC_URL"),
 			GeminiAPIKeys: getCombinedGeminiKeys(),

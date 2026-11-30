@@ -5,12 +5,14 @@ import (
 	"encoding/base64"
 	"image"
 	"image/color"
-	_ "image/gif" // register GIF decoder so image.Decode can read GIFs
+	_ "image/gif" // register GIF decoder
 	"image/jpeg"
 	"image/png"
 	"io"
 	"strings"
 	"sync"
+
+	_ "golang.org/x/image/webp" // register WebP decoder
 )
 
 const (
@@ -54,7 +56,7 @@ func putBuf(buf *bytes.Buffer) {
 	// else: let GC reclaim oversized buffers
 }
 
-// CompressImage reads an image stream, resizes it if it exceeds MaxDimension,
+// CompressImage reads an image stream (supports JPEG, PNG, GIF, WebP), resizes it if it exceeds MaxDimension,
 // compresses it using optimal encoding, and returns the compressed bytes and resulting MIME type.
 // If decoding fails (e.g. unsupported format), it returns the original bytes untouched without error.
 func CompressImage(r io.Reader, contentType string) ([]byte, string, error) {
@@ -165,13 +167,10 @@ func fitDimensions(width, height, maxDim int) (int, int) {
 // Uses the fast-path Opaque() method on concrete image types (NRGBA, RGBA, Paletted, etc.)
 // before falling back to per-pixel scanning.
 func isOpaque(img image.Image) bool {
-	// Fast path: many concrete image types implement Opaque() — O(1) or O(n) but
-	// optimized in stdlib with direct slice access, much faster than img.At().
 	if o, ok := img.(interface{ Opaque() bool }); ok {
 		return o.Opaque()
 	}
 
-	// Slow fallback: per-pixel alpha scan
 	bounds := img.Bounds()
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
@@ -222,33 +221,28 @@ func bilinearScale(dst *image.RGBA, src image.Image) {
 				xNext = srcMaxX - 1
 			}
 
-			// Sample 4 source pixels
-			r00, g00, b00, a00 := src.At(xFloor, yFloor).RGBA()
-			r10, g10, b10, a10 := src.At(xNext, yFloor).RGBA()
-			r01, g01, b01, a01 := src.At(xFloor, yNext).RGBA()
-			r11, g11, b11, a11 := src.At(xNext, yNext).RGBA()
+			r00, g00, b00, _ := src.At(xFloor, yFloor).RGBA()
+			r10, g10, b10, _ := src.At(xNext, yFloor).RGBA()
+			r01, g01, b01, _ := src.At(xFloor, yNext).RGBA()
+			r11, g11, b11, _ := src.At(xNext, yNext).RGBA()
 
-			// Bilinear interpolation weights
 			w00 := (1.0 - xFrac) * (1.0 - yFrac)
 			w10 := xFrac * (1.0 - yFrac)
 			w01 := (1.0 - xFrac) * yFrac
 			w11 := xFrac * yFrac
 
-			// Interpolate and convert from 16-bit [0,65535] to 8-bit [0,255]
 			rr := uint8((float64(r00)*w00 + float64(r10)*w10 + float64(r01)*w01 + float64(r11)*w11) / 257.0)
 			gg := uint8((float64(g00)*w00 + float64(g10)*w10 + float64(g01)*w01 + float64(g11)*w11) / 257.0)
 			bb := uint8((float64(b00)*w00 + float64(b10)*w10 + float64(b01)*w01 + float64(b11)*w11) / 257.0)
-			aa := uint8((float64(a00)*w00 + float64(a10)*w10 + float64(a01)*w01 + float64(a11)*w11) / 257.0)
 
-			// Direct Pix slice write — avoids SetRGBA method-call overhead per pixel
 			pixIdx := rowOffset + (x+dstBounds.Min.X-dstBounds.Min.X)*4
 			dst.Pix[pixIdx+0] = rr
 			dst.Pix[pixIdx+1] = gg
 			dst.Pix[pixIdx+2] = bb
-			dst.Pix[pixIdx+3] = aa
+			dst.Pix[pixIdx+3] = 255
 		}
 	}
-	_ = color.RGBA{} // keep color import
+	_ = color.RGBA{}
 }
 
 // CompressBase64Image decodes a base64 encoded image, resizes it down to maxDim (preserving aspect ratio)
@@ -259,7 +253,6 @@ func CompressBase64Image(rawBase64 string, maxDim int, quality int) (string, str
 	clean := strings.TrimSpace(rawBase64)
 	mimeType := "image/jpeg"
 
-	// Parse data URI prefix if present (e.g. "data:image/png;base64,...")
 	if idx := strings.Index(clean, ","); idx != -1 {
 		prefix := clean[:idx]
 		switch {
@@ -278,7 +271,6 @@ func CompressBase64Image(rawBase64 string, maxDim int, quality int) (string, str
 		return "", "", nil
 	}
 
-	// Try standard padding first, then raw (no padding) — covers both variants
 	data, err := base64.StdEncoding.DecodeString(clean)
 	if err != nil {
 		data, err = base64.RawStdEncoding.DecodeString(clean)
@@ -287,10 +279,8 @@ func CompressBase64Image(rawBase64 string, maxDim int, quality int) (string, str
 		}
 	}
 
-	// Attempt to decode the image
 	img, format, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		// Return original safely if format is not supported by standard image package
 		return clean, mimeType, nil
 	}
 
@@ -298,7 +288,6 @@ func CompressBase64Image(rawBase64 string, maxDim int, quality int) (string, str
 	width := bounds.Dx()
 	height := bounds.Dy()
 
-	// Sanitize params with sensible defaults
 	if maxDim <= 0 {
 		maxDim = defaultBase64MaxDim
 	}
@@ -306,12 +295,10 @@ func CompressBase64Image(rawBase64 string, maxDim int, quality int) (string, str
 		quality = defaultBase64Quality
 	}
 
-	// Skip re-encode for already-optimal JPEGs within dimension limit
 	if format == "jpeg" && width <= maxDim && height <= maxDim {
 		return clean, "image/jpeg", nil
 	}
 
-	// Downscale if needed
 	img = downscaleIfNeeded(img, width, height, maxDim)
 
 	buf := getBuf()
@@ -323,7 +310,6 @@ func CompressBase64Image(rawBase64 string, maxDim int, quality int) (string, str
 
 	compressedData := buf.Bytes()
 
-	// If compressed size is larger than original and dimensions didn't change, keep original
 	if len(compressedData) >= len(data) && width <= maxDim && height <= maxDim {
 		putBuf(buf)
 		return clean, mimeType, nil

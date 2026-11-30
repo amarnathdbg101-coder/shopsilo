@@ -64,6 +64,7 @@ func Format12HourTime(timeStr string) string {
 }
 
 // parseMinutesFromMidnight converts "HH:MM" string to minutes from 00:00 (0 to 1439), robust to AM/PM and spacing.
+// Uses single-pass byte cleaning to eliminate multiple intermediate string allocations.
 func parseMinutesFromMidnight(timeStr string, defaultMinutes int) int {
 	timeStr = strings.TrimSpace(timeStr)
 	if timeStr == "" {
@@ -73,18 +74,24 @@ func parseMinutesFromMidnight(timeStr string, defaultMinutes int) int {
 	up := strings.ToUpper(timeStr)
 	isPM := strings.Contains(up, "PM")
 	isAM := strings.Contains(up, "AM")
-	cleanStr := strings.ReplaceAll(timeStr, "AM", "")
-	cleanStr = strings.ReplaceAll(cleanStr, "PM", "")
-	cleanStr = strings.ReplaceAll(cleanStr, "am", "")
-	cleanStr = strings.ReplaceAll(cleanStr, "pm", "")
-	cleanStr = strings.TrimSpace(cleanStr)
 
+	// Single-pass extraction of digits and colon
+	var cleanBuf strings.Builder
+	cleanBuf.Grow(len(timeStr))
+	for i := 0; i < len(timeStr); i++ {
+		c := timeStr[i]
+		if (c >= '0' && c <= '9') || c == ':' {
+			cleanBuf.WriteByte(c)
+		}
+	}
+
+	cleanStr := cleanBuf.String()
 	parts := strings.Split(cleanStr, ":")
 	if len(parts) < 2 {
 		return defaultMinutes
 	}
-	h, errH := strconv.Atoi(strings.TrimSpace(parts[0]))
-	m, errM := strconv.Atoi(strings.TrimSpace(parts[1]))
+	h, errH := strconv.Atoi(parts[0])
+	m, errM := strconv.Atoi(parts[1])
 	if errH != nil || errM != nil || h < 0 || h > 23 || m < 0 || m > 59 {
 		return defaultMinutes
 	}

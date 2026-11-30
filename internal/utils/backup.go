@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -18,18 +19,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var errNilDatabasePool = errors.New("cannot generate database backup dump with nil database pool")
+
 type DatabaseBackupMeta struct {
-	BackupID          string    `json:"backup_id"`
-	Filename          string    `json:"filename"`
-	SizeBytes         int64     `json:"size_bytes"`
-	PublicURL         string    `json:"public_url"`
-	TablesIncluded    []string  `json:"tables_included"`
-	CreatedAt         time.Time `json:"created_at"`
-	BackupStatus      string    `json:"backup_status"`
+	BackupID       string    `json:"backup_id"`
+	Filename       string    `json:"filename"`
+	SizeBytes      int64     `json:"size_bytes"`
+	PublicURL      string    `json:"public_url"`
+	TablesIncluded []string  `json:"tables_included"`
+	CreatedAt      time.Time `json:"created_at"`
+	BackupStatus   string    `json:"backup_status"`
 }
 
-// GenerateFullDatabaseBackupDump dumps key business tables into a gzip-compressed JSON backup stream and uploads it to Cloudflare R2
+// GenerateFullDatabaseBackupDump dumps key business tables into a gzip-compressed JSON backup stream and uploads it to Cloudflare R2.
 func GenerateFullDatabaseBackupDump(ctx context.Context, db *pgxpool.Pool) (*DatabaseBackupMeta, error) {
+	if db == nil {
+		return nil, errNilDatabasePool
+	}
+
 	tables := []string{
 		"users",
 		"shops",
@@ -52,31 +59,31 @@ func GenerateFullDatabaseBackupDump(ctx context.Context, db *pgxpool.Pool) (*Dat
 	gzWriter := gzip.NewWriter(&gzBuf)
 
 	// Stream JSON construction to avoid parsing giant tables into RAM (OOM Prevention)
-	gzWriter.Write([]byte("{\n"))
+	_, _ = gzWriter.Write([]byte("{\n"))
 
 	// Write meta
 	metaJSON, _ := json.Marshal(map[string]interface{}{
-		"system":          "ShopMe Retail OS Cloud Backup Engine",
+		"system":          "ShopSilo Retail OS Cloud Backup Engine",
 		"created_at":      time.Now().Format(time.RFC3339),
 		"tables_included": tables,
 	})
-	gzWriter.Write([]byte(`"meta": `))
-	gzWriter.Write(metaJSON)
+	_, _ = gzWriter.Write([]byte(`"meta": `))
+	_, _ = gzWriter.Write(metaJSON)
 
 	// Fetch table row dumps
 	for _, tbl := range tables {
-		gzWriter.Write([]byte(",\n\"" + tbl + "\": "))
+		_, _ = gzWriter.Write([]byte(",\n\"" + tbl + "\": "))
 
 		query := fmt.Sprintf("SELECT COALESCE(json_agg(t)::text, '[]') FROM (SELECT * FROM %s) t", tbl)
 		var jsonRaw string
 		err := db.QueryRow(ctx, query).Scan(&jsonRaw)
 		if err != nil || jsonRaw == "" {
-			gzWriter.Write([]byte("[]"))
+			_, _ = gzWriter.Write([]byte("[]"))
 		} else {
-			gzWriter.Write([]byte(jsonRaw))
+			_, _ = gzWriter.Write([]byte(jsonRaw))
 		}
 	}
-	gzWriter.Write([]byte("\n}"))
+	_, _ = gzWriter.Write([]byte("\n}"))
 
 	if err := gzWriter.Close(); err != nil {
 		return nil, fmt.Errorf("failed to close gzip writer: %w", err)

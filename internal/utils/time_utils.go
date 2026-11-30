@@ -5,12 +5,16 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type ctxKeyTimezone struct{}
 
-var IndianLocation *time.Location
+var (
+	IndianLocation *time.Location
+	locationCache  sync.Map
+)
 
 func init() {
 	var err error
@@ -18,20 +22,31 @@ func init() {
 	if err != nil {
 		IndianLocation = time.FixedZone("IST", 5*3600+1800)
 	}
+	locationCache.Store("Asia/Kolkata", IndianLocation)
+	locationCache.Store("UTC", time.UTC)
 }
 
 // ResolveLocation resolves a *time.Location from client-provided IANA timezone name
-// (e.g. "Asia/Kolkata") or UTC offset in minutes (e.g. "330"), defaulting to IndianLocation.
+// (e.g. "Asia/Kolkata") or UTC offset in minutes (e.g. "330"), with thread-safe caching.
 func ResolveLocation(tzName, offsetMinutesStr string) *time.Location {
 	cleanName := strings.TrimSpace(tzName)
 	if cleanName != "" {
+		if cached, ok := locationCache.Load(cleanName); ok {
+			return cached.(*time.Location)
+		}
 		if loc, err := time.LoadLocation(cleanName); err == nil {
+			locationCache.Store(cleanName, loc)
 			return loc
 		}
 	}
 
 	if cleanOff := strings.TrimSpace(offsetMinutesStr); cleanOff != "" {
 		if mins, err := strconv.Atoi(cleanOff); err == nil && mins >= -720 && mins <= 840 {
+			cacheKey := fmt.Sprintf("FIXED_%d", mins)
+			if cached, ok := locationCache.Load(cacheKey); ok {
+				return cached.(*time.Location)
+			}
+
 			label := cleanName
 			if label == "" {
 				sign := "+"
@@ -42,7 +57,9 @@ func ResolveLocation(tzName, offsetMinutesStr string) *time.Location {
 				}
 				label = fmt.Sprintf("UTC%s%02d:%02d", sign, abs/60, abs%60)
 			}
-			return time.FixedZone(label, mins*60)
+			loc := time.FixedZone(label, mins*60)
+			locationCache.Store(cacheKey, loc)
+			return loc
 		}
 	}
 
@@ -85,8 +102,17 @@ func IndianNow() time.Time {
 // IndianDayBounds computes start (00:00:00 IST) and end (24:00:00 IST) of the target date,
 // returned as UTC time.Time for querying PostgreSQL TIMESTAMP/TIMESTAMPTZ columns.
 func IndianDayBounds(t time.Time) (startUTC time.Time, endUTC time.Time) {
-	inIST := t.In(IndianLocation)
-	startIST := time.Date(inIST.Year(), inIST.Month(), inIST.Day(), 0, 0, 0, 0, IndianLocation)
-	endIST := startIST.Add(24 * time.Hour)
-	return startIST.UTC(), endIST.UTC()
+	return UserDayBounds(t, IndianLocation)
+}
+
+// UserDayBounds computes start (00:00:00) and end (24:00:00) of the target date in the specified location,
+// returned as UTC time.Time for querying PostgreSQL TIMESTAMP/TIMESTAMPTZ columns.
+func UserDayBounds(t time.Time, loc *time.Location) (startUTC time.Time, endUTC time.Time) {
+	if loc == nil {
+		loc = IndianLocation
+	}
+	inZone := t.In(loc)
+	startZone := time.Date(inZone.Year(), inZone.Month(), inZone.Day(), 0, 0, 0, 0, loc)
+	endZone := startZone.Add(24 * time.Hour)
+	return startZone.UTC(), endZone.UTC()
 }

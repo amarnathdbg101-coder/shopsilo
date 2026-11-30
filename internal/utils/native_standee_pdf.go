@@ -113,9 +113,15 @@ func GenerateNativeStoreStandeePDF(shop *model.Shop) ([]byte, error) {
 	}
 
 	// 4. Large Standee QR Code
-	qrPayload := fmt.Sprintf("https://shopsilo.in/store/%s", strings.ToLower(strings.ReplaceAll(storeName, " ", "-")))
-	if shop != nil && shop.ID != "" {
-		qrPayload = fmt.Sprintf("https://shopsilo.in/store/%s", shop.ID)
+	qrPayload := "https://shopsilo.in"
+	if shop != nil {
+		if strings.TrimSpace(shop.Slug) != "" {
+			qrPayload = fmt.Sprintf("https://shopsilo.in/shop/%s", strings.TrimSpace(shop.Slug))
+		} else if strings.TrimSpace(shop.Name) != "" {
+			qrPayload = fmt.Sprintf("https://shopsilo.in/shop/%s", strings.ToLower(strings.ReplaceAll(strings.TrimSpace(shop.Name), " ", "-")))
+		} else if shop.ID != "" {
+			qrPayload = fmt.Sprintf("https://shopsilo.in/shop/%s", shop.ID)
+		}
 	}
 
 	qrSize := 170.0

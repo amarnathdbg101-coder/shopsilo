@@ -13,8 +13,37 @@ type Response struct {
 	Error   string      `json:"error,omitempty"`
 }
 
+// SanitizeError masks raw database driver, connection, and internal query syntax leaks.
+func SanitizeError(err string, status int) string {
+	if err == "" {
+		return ""
+	}
+	lower := strings.ToLower(err)
+
+	// OWASP Information Leakage Protection:
+	// Prevent PostgreSQL driver/connection/schema leaks across all error responses
+	if strings.Contains(lower, "pgx:") || strings.Contains(lower, "sql:") || strings.Contains(lower, "pq:") ||
+		strings.Contains(lower, "connection refused") || strings.Contains(lower, "password") ||
+		strings.Contains(lower, "syntax error at or near") || strings.Contains(lower, "driver:") ||
+		strings.Contains(lower, "violates foreign key constraint") || strings.Contains(lower, "violates unique constraint") {
+		if status == http.StatusInternalServerError {
+			return "An internal server error occurred. Please try again later."
+		}
+		if strings.Contains(lower, "unique constraint") || strings.Contains(lower, "duplicate key") {
+			return "A record with these unique details already exists."
+		}
+		if strings.Contains(lower, "foreign key") {
+			return "Cannot complete action because dependent records exist."
+		}
+		return "Invalid request data or server processing error."
+	}
+
+	return err
+}
+
+// JSON writes a JSON response with RFC 8259 charset header.
 func JSON(w http.ResponseWriter, status int, data interface{}) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
 }
@@ -28,21 +57,10 @@ func Created(w http.ResponseWriter, msg string, data interface{}) {
 }
 
 func Error(w http.ResponseWriter, status int, err string) {
-	cleanErr := err
-	// OWASP Information Leakage Guard:
-	// Mask raw database driver/connection errors from being leaked in HTTP 500 responses.
-	if status == http.StatusInternalServerError {
-		lower := strings.ToLower(err)
-		if strings.Contains(lower, "pgx:") || strings.Contains(lower, "sql:") || strings.Contains(lower, "pq:") ||
-			strings.Contains(lower, "connection refused") || strings.Contains(lower, "password") ||
-			strings.Contains(lower, "syntax error at or near") || strings.Contains(lower, "driver:") {
-			cleanErr = "An internal server error occurred. Please try again later."
-		}
-	}
+	cleanErr := SanitizeError(err, status)
 	JSON(w, status, Response{Success: false, Error: cleanErr})
 }
 
 func Message(w http.ResponseWriter, status int, msg string) {
 	JSON(w, status, Response{Success: true, Message: msg})
 }
-

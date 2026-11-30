@@ -114,7 +114,7 @@ func ParsePagination(r *http.Request, defaultLimit int) PaginationParams {
 		order = "ASC"
 	}
 
-	// Clean order_by field (alphanumeric and underscores only to prevent basic SQL injection)
+	// Clean order_by field (alphanumeric, underscores, and single dot for SQL table aliases e.g. p.created_at)
 	orderBy := "created_at"
 	if obStr := strings.TrimSpace(q.Get("order_by")); obStr != "" {
 		if isValidOrderColumn(obStr) {
@@ -131,13 +131,21 @@ func ParsePagination(r *http.Request, defaultLimit int) PaginationParams {
 	}
 }
 
-// isValidOrderColumn ensures order_by contains only safe identifier characters (letters, numbers, underscore).
+// isValidOrderColumn ensures order_by contains only safe identifier characters (letters, numbers, underscore, and dot for SQL table aliases).
 func isValidOrderColumn(col string) bool {
 	if len(col) == 0 || len(col) > 64 {
 		return false
 	}
+	dots := 0
 	for i := 0; i < len(col); i++ {
 		c := col[i]
+		if c == '.' {
+			dots++
+			if dots > 1 || i == 0 || i == len(col)-1 { // Disallow leading, trailing, or multiple dots
+				return false
+			}
+			continue
+		}
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
 			return false
 		}

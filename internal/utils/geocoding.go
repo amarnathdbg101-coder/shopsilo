@@ -41,12 +41,23 @@ var cityCoords = map[string][2]float64{
 }
 
 // ResolveCityCoordinates resolves latitude and longitude based on Indian city or pincode.
+// O(1) direct map lookup fast-path with fallback to containment & regional pincodes.
 func ResolveCityCoordinates(city, pincode string) (*float64, *float64) {
 	c := strings.ToLower(strings.TrimSpace(city))
-	for cityName, coords := range cityCoords {
-		if c != "" && (strings.Contains(c, cityName) || strings.Contains(cityName, c)) {
+
+	// Fast-path: O(1) exact map lookup
+	if c != "" {
+		if coords, ok := cityCoords[c]; ok {
 			lat, lng := coords[0], coords[1]
 			return &lat, &lng
+		}
+
+		// Secondary pass: fuzzy containment lookup
+		for cityName, coords := range cityCoords {
+			if strings.Contains(c, cityName) || strings.Contains(cityName, c) {
+				lat, lng := coords[0], coords[1]
+				return &lat, &lng
+			}
 		}
 	}
 
@@ -67,6 +78,39 @@ func ResolveCityCoordinates(city, pincode string) (*float64, *float64) {
 			return &lat, &lng
 		case strings.HasPrefix(p, "800"): // Patna
 			lat, lng := 25.6126, 85.1444
+			return &lat, &lng
+		case strings.HasPrefix(p, "842"): // Muzaffarpur
+			lat, lng := 26.1209, 85.3647
+			return &lat, &lng
+		case strings.HasPrefix(p, "848"): // Samastipur
+			lat, lng := 25.8629, 85.7811
+			return &lat, &lng
+		case strings.HasPrefix(p, "847"): // Madhubani
+			lat, lng := 26.3533, 86.0718
+			return &lat, &lng
+		case strings.HasPrefix(p, "812"): // Bhagalpur
+			lat, lng := 25.2425, 86.9842
+			return &lat, &lng
+		case strings.HasPrefix(p, "823"): // Gaya
+			lat, lng := 24.7914, 85.0002
+			return &lat, &lng
+		case strings.HasPrefix(p, "226"): // Lucknow
+			lat, lng := 26.8467, 80.9462
+			return &lat, &lng
+		case strings.HasPrefix(p, "302"): // Jaipur
+			lat, lng := 26.9124, 75.7873
+			return &lat, &lng
+		case strings.HasPrefix(p, "500"): // Hyderabad
+			lat, lng := 17.3850, 78.4867
+			return &lat, &lng
+		case strings.HasPrefix(p, "700"): // Kolkata
+			lat, lng := 22.5726, 88.3639
+			return &lat, &lng
+		case strings.HasPrefix(p, "600"): // Chennai
+			lat, lng := 13.0827, 80.2707
+			return &lat, &lng
+		case strings.HasPrefix(p, "380"): // Ahmedabad
+			lat, lng := 23.0225, 72.5714
 			return &lat, &lng
 		case strings.HasPrefix(p, "560"): // Bengaluru
 			lat, lng := 12.9716, 77.5946

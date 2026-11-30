@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -11,11 +12,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var errEmptyDatabaseDSN = errors.New("database connection string (DSN) must not be empty")
+
+// ConnectDB initializes a production-tuned pgxpool connection pool with UTC timezone,
+// Supabase PgBouncer (Port 6543) compatibility, and exponential retry backoff.
 func ConnectDB(database string) (*pgxpool.Pool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	dsn := strings.TrimSpace(database)
+	if dsn == "" {
+		return nil, errEmptyDatabaseDSN
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	config, err := pgxpool.ParseConfig(database)
+	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("unable to parse database config: %w", err)
 	}
@@ -30,7 +40,7 @@ func ConnectDB(database string) (*pgxpool.Pool, error) {
 	// Supabase Pooler (Port 6543 / PgBouncer) Compatibility:
 	// PgBouncer in transaction mode does not support session-level prepared statements.
 	// Using QueryExecModeExec prevents "prepared statement already exists" errors under high load.
-	if strings.Contains(database, "6543") || strings.Contains(database, "pooler") {
+	if strings.Contains(dsn, "6543") || strings.Contains(dsn, "pooler") {
 		config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
 	}
 
@@ -49,6 +59,7 @@ func ConnectDB(database string) (*pgxpool.Pool, error) {
 
 	var lastErr error
 	const maxAttempts = 3
+	backoffDelays := []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second}
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		p, err := pgxpool.NewWithConfig(ctx, config)
@@ -65,16 +76,15 @@ func ConnectDB(database string) (*pgxpool.Pool, error) {
 		}
 
 		if attempt < maxAttempts {
-			log.Printf("database connection attempt %d/%d failed (%v), retrying in 1s...", attempt, maxAttempts, lastErr)
+			delay := backoffDelays[attempt-1]
+			log.Printf("database connection attempt %d/%d failed (%v), retrying in %v...", attempt, maxAttempts, lastErr, delay)
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(1 * time.Second):
+			case <-time.After(delay):
 			}
 		}
 	}
 
 	return nil, fmt.Errorf("unable to connect to database at host=%s after %d attempts: %w", config.ConnConfig.Host, maxAttempts, lastErr)
 }
-
-

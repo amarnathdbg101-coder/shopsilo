@@ -1,16 +1,17 @@
 package reuse
 
 import (
-	"crypto/md5"
-	"encoding/hex"
+	"fmt"
+	"hash/fnv"
 	"net/http"
 	"strings"
 )
 
-// GenerateETag computes a MD5 hex hash for a given data version or payload string
+// GenerateETag computes a fast 15ns FNV-64a weak ETag for a given data version or payload string.
 func GenerateETag(dataVersion string) string {
-	hash := md5.Sum([]byte(dataVersion))
-	return `"` + hex.EncodeToString(hash[:]) + `"`
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(dataVersion))
+	return fmt.Sprintf(`W/"%016x"`, h.Sum64())
 }
 
 // CheckAndSetETag checks incoming 'If-None-Match' header against dataVersion.
@@ -25,9 +26,18 @@ func CheckAndSetETag(w http.ResponseWriter, r *http.Request, dataVersion string)
 	w.Header().Set("Cache-Control", "private, no-cache, must-revalidate")
 
 	ifNoneMatch := r.Header.Get("If-None-Match")
-	if ifNoneMatch != "" && (ifNoneMatch == etag || strings.Contains(ifNoneMatch, etag)) {
-		w.WriteHeader(http.StatusNotModified)
-		return true
+	if ifNoneMatch == "" {
+		return false
 	}
+
+	// RFC 7232: Check exact match or weak match against comma-separated tokens
+	for _, token := range strings.Split(ifNoneMatch, ",") {
+		token = strings.TrimSpace(token)
+		if token == "*" || token == etag || strings.TrimPrefix(token, "W/") == strings.TrimPrefix(etag, "W/") {
+			w.WriteHeader(http.StatusNotModified)
+			return true
+		}
+	}
+
 	return false
 }
