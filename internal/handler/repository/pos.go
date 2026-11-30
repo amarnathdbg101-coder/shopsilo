@@ -1267,12 +1267,6 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 			args = append(args, start, end)
 			argIdx += 2
 		}
-	} else {
-		// 10-Day rolling retention: return active sales within the last 10 days
-		cutoff10Days := time.Now().Add(-10 * 24 * time.Hour)
-		whereClause.WriteString(fmt.Sprintf(" AND b.created_at >= $%d", argIdx))
-		args = append(args, cutoff10Days)
-		argIdx++
 	}
 
 	// BUG-FIX: Removed destructive background auto-prune goroutine that permanently deleted

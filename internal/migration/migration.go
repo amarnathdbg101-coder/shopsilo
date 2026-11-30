@@ -248,6 +248,7 @@ func EnsureSchemaColumns(pool *pgxpool.Pool) {
 		"CREATE INDEX IF NOT EXISTS idx_categories_trgm ON categories USING gin (name gin_trgm_ops, slug gin_trgm_ops);",
 		"CREATE INDEX IF NOT EXISTS idx_products_shop_active ON products(shop_id, is_active);",
 		"CREATE INDEX IF NOT EXISTS idx_pos_bills_shop_created ON pos_bills(shop_id, created_at DESC);",
+		"CREATE INDEX IF NOT EXISTS idx_pos_bills_shop_status_created ON pos_bills(shop_id, COALESCE(status, 'completed'), created_at DESC);",
 		"CREATE INDEX IF NOT EXISTS idx_khata_tx_shop_created ON khata_transactions(shop_id, created_at DESC);",
 		"CREATE INDEX IF NOT EXISTS idx_reservations_user_active ON reservations(user_id, status, expires_at);",
 		"CREATE INDEX IF NOT EXISTS idx_pos_bills_customer ON pos_bills(customer_user_id);",

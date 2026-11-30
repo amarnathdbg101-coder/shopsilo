@@ -390,10 +390,12 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 
 	wsHub := GetWebSocketHub(nil)
 	wsHub.BroadcastToShop(shop.ID, "POS_SALE_COMPLETED", map[string]interface{}{
+		"shop_id":        shop.ID,
 		"bill_number":    createdBill.BillNumber,
 		"total_amount":   createdBill.TotalAmount,
 		"payment_method": createdBill.PaymentMethod,
 		"customer_phone": createdBill.CustomerPhone,
+		"bill":           createdBill,
 	})
 	if khataAmount > 0 {
 		wsHub.BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
@@ -447,6 +449,15 @@ func (s *POSService) CancelPOSBill(ctx context.Context, shopOwnerUserID, billNum
 	if err := tx.Commit(ctx); err != nil {
 		return nil, errors.New("failed to commit bill cancellation transaction")
 	}
+
+	InvalidateAnalyticsCache(shop.ID)
+
+	wsHub := GetWebSocketHub(nil)
+	wsHub.BroadcastToShop(shop.ID, "POS_BILL_CANCELLED", map[string]interface{}{
+		"shop_id":     shop.ID,
+		"bill_number": billNumber,
+		"bill":        bill,
+	})
 
 	return bill, nil
 }
