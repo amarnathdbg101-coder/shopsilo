@@ -159,13 +159,13 @@ func (s *AnalyticsService) GetDukaanPulse(ctx context.Context, shopOwnerUserID s
 	pulseCacheMu.RUnlock()
 
 	var (
-		headline *dto.PulseHeadline
-		trend    []dto.PulseDayPoint
-		ops      *dto.PulseOperations
+		headline   *dto.PulseHeadline
+		trend      []dto.PulseDayPoint
+		ops        *dto.PulseOperations
 		metricsErr error
-		totalExp float64
-		expErr   error
-		wg       sync.WaitGroup
+		totalExp   float64
+		expErr     error
+		wg         sync.WaitGroup
 	)
 
 	wg.Add(2)
@@ -447,14 +447,14 @@ func (s *AnalyticsService) GetBusinessAdvisor(ctx context.Context, shopOwnerUser
 	seasonalCacheMu.RUnlock()
 
 	var (
-		raw        []repository.AdvisorRawProduct
-		capital    dto.CapitalSummary
-		statsErr   error
-		hints      []dto.SeasonalHint
-		hintsErr   error
-		shrinkSig  repository.ShrinkageSignals
-		shrinkErr  error
-		wg         sync.WaitGroup
+		raw       []repository.AdvisorRawProduct
+		capital   dto.CapitalSummary
+		statsErr  error
+		hints     []dto.SeasonalHint
+		hintsErr  error
+		shrinkSig repository.ShrinkageSignals
+		shrinkErr error
+		wg        sync.WaitGroup
 	)
 
 	wg.Add(2)

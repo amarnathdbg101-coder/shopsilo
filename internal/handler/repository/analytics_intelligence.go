@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 // GetShopIntelligence computes industrial-grade retail analytics concurrently in PostgreSQL:
@@ -126,19 +128,23 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 	}()
 
 	// 2. Closing Stock Valuation
+	// BUG-FIX: Was reading products.stock which is a denormalised column that may be stale
+	// (POS sales update inventory.quantity via UPDATE inventory SET quantity=..., but products.stock
+	// is NOT automatically synced). Now we JOIN inventory to get the live transactional quantity.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		query := `
 			SELECT
 				COUNT(*)::int AS total_skus,
-				COUNT(*) FILTER (WHERE COALESCE(stock, 0) <= 0)::int AS oos_skus,
-				COUNT(*) FILTER (WHERE COALESCE(stock, 0) > 0 AND COALESCE(stock, 0) <= COALESCE(NULLIF(low_stock_threshold, 0), 5))::int AS low_skus,
-				COUNT(*) FILTER (WHERE COALESCE(stock, 0) > 0 AND COALESCE(cost_price, 0) <= 0)::int AS missing_cost,
-				COALESCE(SUM(GREATEST(COALESCE(stock, 0), 0) * CASE WHEN COALESCE(cost_price, 0) > 0 THEN cost_price ELSE price * 0.80 END), 0.0) AS stock_cost_val,
-				COALESCE(SUM(GREATEST(COALESCE(stock, 0), 0) * COALESCE(price, 0)), 0.0) AS stock_mrp_val
-			FROM products
-			WHERE shop_id = $1 AND COALESCE(is_active, true) = true AND deleted_at IS NULL
+				COUNT(*) FILTER (WHERE COALESCE(i.quantity, 0) <= 0)::int AS oos_skus,
+				COUNT(*) FILTER (WHERE COALESCE(i.quantity, 0) > 0 AND COALESCE(i.quantity, 0) <= COALESCE(NULLIF(i.low_stock_threshold, 0), 5))::int AS low_skus,
+				COUNT(*) FILTER (WHERE COALESCE(i.quantity, 0) > 0 AND COALESCE(p.cost_price, 0) <= 0)::int AS missing_cost,
+				COALESCE(SUM(GREATEST(COALESCE(i.quantity, 0), 0) * CASE WHEN COALESCE(p.cost_price, 0) > 0 THEN p.cost_price ELSE p.price * 0.80 END), 0.0) AS stock_cost_val,
+				COALESCE(SUM(GREATEST(COALESCE(i.quantity, 0), 0) * COALESCE(p.price, 0)), 0.0) AS stock_mrp_val
+			FROM products p
+			LEFT JOIN inventory i ON i.product_id = p.id
+			WHERE p.shop_id = $1 AND COALESCE(p.is_active, true) = true AND p.deleted_at IS NULL
 		`
 		var sv dto.StockValuationMetrics
 		err := r.db.QueryRow(ctx, query, shopID).Scan(
@@ -200,12 +206,15 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 					COALESCE(ps.sold_qty, 0) AS sold_qty,
 					COALESCE(ps.revenue, 0.0) AS revenue,
 					COALESCE(ps.profit, 0.0) AS profit,
-					GREATEST(COALESCE(p.stock, 0), 0) AS current_stock,
-					GREATEST(COALESCE(p.stock, 0), 0) * CASE WHEN COALESCE(p.cost_price, 0) > 0 THEN p.cost_price ELSE p.price * 0.80 END AS blocked_capital,
+					-- BUG-FIX: Was using products.stock (stale denormalised column).
+					-- Now using inventory.quantity (live transactional quantity updated by every POS sale).
+					GREATEST(COALESCE(inv.quantity - inv.reserved_quantity, 0), 0) AS current_stock,
+					GREATEST(COALESCE(inv.quantity - inv.reserved_quantity, 0), 0) * CASE WHEN COALESCE(p.cost_price, 0) > 0 THEN p.cost_price ELSE p.price * 0.80 END AS blocked_capital,
 					COALESCE(xs.cv_score, 2.0) AS cv_score,
 					SUM(COALESCE(ps.revenue, 0.0)) OVER () AS grand_rev,
 					SUM(COALESCE(ps.revenue, 0.0)) OVER (ORDER BY COALESCE(ps.revenue, 0.0) DESC, p.name ASC) AS cum_rev
 				FROM products p
+				LEFT JOIN inventory inv ON inv.product_id = p.id
 				LEFT JOIN prod_sales ps ON ps.product_id::text = p.id::text
 				LEFT JOIN xyz_stats xs ON xs.product_id::text = p.id::text
 				WHERE p.shop_id = $1 AND COALESCE(p.is_active, true) = true AND p.deleted_at IS NULL
@@ -385,13 +394,28 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 
 	wg.Wait()
 
+	// BUG-FIX: Secondary goroutine errors were silently swallowed with _ = err.
+	// Now we log each failure so the merchant and developer know WHICH sub-report failed,
+	// while still returning partial data for the sub-reports that succeeded.
 	if pnlErr != nil {
-		return nil, pnlErr
+		return nil, fmt.Errorf("shop intelligence P&L query failed: %w", pnlErr)
 	}
-	_ = stockErr
-	_ = abcErr
-	_ = basketErr
-	_ = heatmapErr
+	if stockErr != nil {
+		r.logger.Warn("shop intelligence: stock valuation query failed — partial data returned",
+			zap.Error(stockErr), zap.String("shop_id", shopID))
+	}
+	if abcErr != nil {
+		r.logger.Warn("shop intelligence: ABC-XYZ classification query failed — skipped",
+			zap.Error(abcErr), zap.String("shop_id", shopID))
+	}
+	if basketErr != nil {
+		r.logger.Warn("shop intelligence: market basket analysis query failed — skipped",
+			zap.Error(basketErr), zap.String("shop_id", shopID))
+	}
+	if heatmapErr != nil {
+		r.logger.Warn("shop intelligence: peak hour/day heatmap query failed — skipped",
+			zap.Error(heatmapErr), zap.String("shop_id", shopID))
+	}
 
 	// Compute GMROI, Inventory Turnover & DSI after both P&L and Stock Valuation finish
 	if res.StockValuation.ClosingStockCostValue > 0 {

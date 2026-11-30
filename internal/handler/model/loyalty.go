@@ -22,8 +22,8 @@ type StoreOffer struct {
 	Title             string     `json:"title"`
 	Description       string     `json:"description,omitempty"`
 	DiscountText      string     `json:"discount_text"`
-	DiscountType      string     `json:"discount_type"`   // 'percentage' or 'flat'
-	DiscountValue     float64    `json:"discount_value"`  // e.g. 10 (%) or 50 (₹)
+	DiscountType      string     `json:"discount_type"`  // 'percentage' or 'flat'
+	DiscountValue     float64    `json:"discount_value"` // e.g. 10 (%) or 50 (₹)
 	MinOrderAmount    float64    `json:"min_order_amount"`
 	MaxDiscount       float64    `json:"max_discount"`
 	ApplicableDays    string     `json:"applicable_days"` // e.g. 'all' or 'sunday,tuesday'

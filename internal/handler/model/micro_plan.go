@@ -45,4 +45,3 @@ type KhataMicroPayment struct {
 	Notes                string    `json:"notes"`
 	CreatedAt            time.Time `json:"created_at"`
 }
-

@@ -153,4 +153,3 @@ func (r *DamageClaimRepo) ListByShop(ctx context.Context, shopID, distributorNam
 	}
 	return claims, nil
 }
-

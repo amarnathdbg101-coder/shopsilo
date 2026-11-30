@@ -4,24 +4,24 @@ package dto
 import "shopMe/internal/handler/model"
 
 type CreateShopRequest struct {
-	Name           string    `json:"name" validate:"required,min=1,max=150"`
-	Slug           string    `json:"slug,omitempty" validate:"omitempty,min=1,max=160"`
-	Description    string    `json:"description,omitempty" validate:"omitempty,max=500"`
-	Category       string    `json:"category" validate:"required,min=1,max=100"`
-	Phone          string    `json:"phone,omitempty" validate:"omitempty,max=20"`
-	WhatsAppNumber string    `json:"whatsapp_number,omitempty" validate:"omitempty,max=20"`
-	Address        string    `json:"address" validate:"required,min=1,max=255"`
-	City           string    `json:"city,omitempty" validate:"omitempty,max=100"`
-	Pincode        string    `json:"pincode,omitempty" validate:"omitempty,max=20"`
-	Latitude       *float64  `json:"latitude,omitempty" validate:"omitempty,latitude"`
-	Longitude      *float64  `json:"longitude,omitempty" validate:"omitempty,longitude"`
-	LogoURL        string    `json:"logo_url,omitempty"`
-	Banners        []string  `json:"banners,omitempty" validate:"omitempty,max=4"` // max 4 promotional banners
-	Timing         string    `json:"timing,omitempty" validate:"omitempty,max=100"`
-	OpeningTime    string    `json:"opening_time,omitempty" validate:"omitempty,max=10"`
-	ClosingTime    string    `json:"closing_time,omitempty" validate:"omitempty,max=10"`
-	WeeklyOff      string    `json:"weekly_off,omitempty" validate:"omitempty,max=20"`
-	UPIID          string    `json:"upi_id,omitempty" validate:"omitempty,max=100"`
+	Name           string   `json:"name" validate:"required,min=1,max=150"`
+	Slug           string   `json:"slug,omitempty" validate:"omitempty,min=1,max=160"`
+	Description    string   `json:"description,omitempty" validate:"omitempty,max=500"`
+	Category       string   `json:"category" validate:"required,min=1,max=100"`
+	Phone          string   `json:"phone,omitempty" validate:"omitempty,max=20"`
+	WhatsAppNumber string   `json:"whatsapp_number,omitempty" validate:"omitempty,max=20"`
+	Address        string   `json:"address" validate:"required,min=1,max=255"`
+	City           string   `json:"city,omitempty" validate:"omitempty,max=100"`
+	Pincode        string   `json:"pincode,omitempty" validate:"omitempty,max=20"`
+	Latitude       *float64 `json:"latitude,omitempty" validate:"omitempty,latitude"`
+	Longitude      *float64 `json:"longitude,omitempty" validate:"omitempty,longitude"`
+	LogoURL        string   `json:"logo_url,omitempty"`
+	Banners        []string `json:"banners,omitempty" validate:"omitempty,max=4"` // max 4 promotional banners
+	Timing         string   `json:"timing,omitempty" validate:"omitempty,max=100"`
+	OpeningTime    string   `json:"opening_time,omitempty" validate:"omitempty,max=10"`
+	ClosingTime    string   `json:"closing_time,omitempty" validate:"omitempty,max=10"`
+	WeeklyOff      string   `json:"weekly_off,omitempty" validate:"omitempty,max=20"`
+	UPIID          string   `json:"upi_id,omitempty" validate:"omitempty,max=100"`
 }
 
 type UpdateShopRequest struct {

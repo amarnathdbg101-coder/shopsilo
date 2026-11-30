@@ -352,4 +352,3 @@ func FormatCategoryTitle(s string) string {
 	}
 	return string(runes)
 }
-

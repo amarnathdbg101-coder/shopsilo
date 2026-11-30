@@ -11,6 +11,7 @@ import (
 	"shopMe/internal/reuse"
 	"sync"
 )
+
 type UploadService struct {
 	userRepo *repository.UserRepo
 	shopRepo *repository.ShopRepo
@@ -18,8 +19,8 @@ type UploadService struct {
 }
 
 func NewUploadService(
-	userRepo *repository.UserRepo, 
-	shopRepo *repository.ShopRepo, 
+	userRepo *repository.UserRepo,
+	shopRepo *repository.ShopRepo,
 	modRepo *repository.ModerationRepo,
 ) *UploadService {
 	return &UploadService{

@@ -602,9 +602,6 @@ func (c *KhataController) UpdateTransactionNotes(w http.ResponseWriter, r *http.
 	reuse.Success(w, "Transaction notes updated successfully", nil)
 }
 
-
-
-
 // UpdateTransaction safely edits a khata credit/payment transaction (Protected - Shop)
 func (c *KhataController) UpdateTransaction(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetUserFromContext(r.Context())

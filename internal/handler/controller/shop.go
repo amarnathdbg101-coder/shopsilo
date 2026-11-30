@@ -2,10 +2,10 @@
 package controller
 
 import (
-	"io"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/services"
@@ -617,4 +617,3 @@ func (c *ShopController) GenerateDynamicSitemapXML(w http.ResponseWriter, r *htt
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte(sb.String()))
 }
-

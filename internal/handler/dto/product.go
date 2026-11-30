@@ -6,14 +6,14 @@ import (
 )
 
 type CreateProductRequest struct {
-	Name          string   `json:"name" validate:"required,min=2,max=200"`
-	Description   string   `json:"description,omitempty"`
-	SKU           string   `json:"sku" validate:"required,min=2,max=100"`
-	Price         float64  `json:"price" validate:"required,gt=0"`
-	CostPrice     float64  `json:"cost_price,omitempty" validate:"omitempty,gte=0"`
-	ComparePrice  float64  `json:"compare_price,omitempty" validate:"omitempty,gte=0"`
-	MRP           float64  `json:"mrp,omitempty" validate:"omitempty,gte=0"`
-	CategoryID    string   `json:"category_id" validate:"required"`
+	Name              string                 `json:"name" validate:"required,min=2,max=200"`
+	Description       string                 `json:"description,omitempty"`
+	SKU               string                 `json:"sku" validate:"required,min=2,max=100"`
+	Price             float64                `json:"price" validate:"required,gt=0"`
+	CostPrice         float64                `json:"cost_price,omitempty" validate:"omitempty,gte=0"`
+	ComparePrice      float64                `json:"compare_price,omitempty" validate:"omitempty,gte=0"`
+	MRP               float64                `json:"mrp,omitempty" validate:"omitempty,gte=0"`
+	CategoryID        string                 `json:"category_id" validate:"required"`
 	StockQuantity     int                    `json:"stock_quantity" validate:"gte=0"`
 	MinStock          *int                   `json:"min_stock,omitempty" validate:"omitempty,gte=0"` // Shop owner configured minimum stock threshold (default 1)
 	LowStockThreshold *int                   `json:"low_stock_threshold,omitempty" validate:"omitempty,gte=0"`
@@ -177,4 +177,3 @@ type BatchOperationResponse struct {
 	Message       string   `json:"message"`
 	Errors        []string `json:"errors,omitempty"`
 }
-

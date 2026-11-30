@@ -58,14 +58,14 @@ type ColorOption struct {
 // GenerateVariantMatrixRequest enables 1-tap bulk creation of all combinations (Size x Color).
 // e.g., Sizes: ["S", "M", "L"], Colors: ["Navy", "Maroon"] creates 6 variant SKUs instantly.
 type GenerateVariantMatrixRequest struct {
-	Sizes            []string      `json:"sizes,omitempty"`                      // e.g. ["S", "M", "L", "XL"]
-	Colors           []ColorOption `json:"colors,omitempty"`                     // e.g. [{"name": "Navy Blue", "hex": "#000080"}]
-	Shades           []string      `json:"shades,omitempty"`                     // Cosmetics: ["#101 Fair", "#102 Medium"]
-	Price            float64       `json:"price" validate:"required,gt=0"`       // Default selling price
-	CostPrice        float64       `json:"cost_price,omitempty"`                 // Wholesale kharid price
-	ComparePrice     float64       `json:"compare_price,omitempty"`              // MRP
-	InitialStockEach int           `json:"initial_stock_each,omitempty"`         // Seed stock for each generated variant
-	LocationID       string        `json:"location_id,omitempty"`                // Default location to seed stock into
+	Sizes            []string      `json:"sizes,omitempty"`                // e.g. ["S", "M", "L", "XL"]
+	Colors           []ColorOption `json:"colors,omitempty"`               // e.g. [{"name": "Navy Blue", "hex": "#000080"}]
+	Shades           []string      `json:"shades,omitempty"`               // Cosmetics: ["#101 Fair", "#102 Medium"]
+	Price            float64       `json:"price" validate:"required,gt=0"` // Default selling price
+	CostPrice        float64       `json:"cost_price,omitempty"`           // Wholesale kharid price
+	ComparePrice     float64       `json:"compare_price,omitempty"`        // MRP
+	InitialStockEach int           `json:"initial_stock_each,omitempty"`   // Seed stock for each generated variant
+	LocationID       string        `json:"location_id,omitempty"`          // Default location to seed stock into
 }
 
 // UpdateVariantRequest contains editable fields of a single SKU variant.

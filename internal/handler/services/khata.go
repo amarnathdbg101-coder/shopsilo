@@ -833,9 +833,6 @@ func (s *KhataService) GetCustomerTrustScore(ctx context.Context, shopOwnerUserI
 	}, nil
 }
 
-
-
-
 // UpdateTransaction safely edits a credit or payment entry after verifying merchant security PIN or password.
 func (s *KhataService) UpdateTransaction(ctx context.Context, shopOwnerUserID, khataID, txID string, input dto.UpdateKhataTransactionRequest) (*model.KhataTransaction, error) {
 	shop, err := s.shopRepo.FindByUserID(ctx, shopOwnerUserID)

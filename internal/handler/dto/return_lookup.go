@@ -36,4 +36,3 @@ type ReturnLookupResponse struct {
 	Count   int                 `json:"count"`
 	Results []*ReturnLookupItem `json:"results"`
 }
-

@@ -135,7 +135,7 @@ func RenderBatchPDFsConcurrently(ctx context.Context, jobs []BatchPDFJob) ([]Bat
 					res   BatchPDFResult
 				}{
 					index: idx,
-					res: BatchBatchPDFResult(j.ID, nil, ctx.Err()),
+					res:   BatchBatchPDFResult(j.ID, nil, ctx.Err()),
 				}
 				return
 			}

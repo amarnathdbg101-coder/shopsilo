@@ -179,13 +179,13 @@ type SupplierInvoiceItem struct {
 }
 
 type ParseSupplierInvoiceResponse struct {
-	DistributorName    string                `json:"distributor_name"`
-	DistributorPhone   string                `json:"distributor_phone,omitempty"`
-	InvoiceNumber      string                `json:"invoice_number"`
-	InvoiceDate        string                `json:"invoice_date"` // YYYY-MM-DD
-	TotalAmount        float64               `json:"total_amount"`
-	Items              []SupplierInvoiceItem `json:"items"`
-	ExtractedNotes     string                `json:"extracted_notes,omitempty"`
+	DistributorName  string                `json:"distributor_name"`
+	DistributorPhone string                `json:"distributor_phone,omitempty"`
+	InvoiceNumber    string                `json:"invoice_number"`
+	InvoiceDate      string                `json:"invoice_date"` // YYYY-MM-DD
+	TotalAmount      float64               `json:"total_amount"`
+	Items            []SupplierInvoiceItem `json:"items"`
+	ExtractedNotes   string                `json:"extracted_notes,omitempty"`
 }
 
 // ── POS Real-Time Cross-Sell & Look-Stylist DTOs (FEAT-SLS-01 & FEAT-FSH-02) ──
@@ -196,28 +196,28 @@ type AICrossSellRequest struct {
 }
 
 type AICrossSellSuggestion struct {
-	SuggestedProductName string  `json:"suggested_product_name"`
-	Category             string  `json:"category"`
-	EstimatedPrice       float64 `json:"estimated_price"`
-	MarginBoost          float64 `json:"margin_boost"`
-	CashierScriptHinglish string `json:"cashier_script_hinglish"`
-	Reason               string  `json:"reason"`
+	SuggestedProductName  string  `json:"suggested_product_name"`
+	Category              string  `json:"category"`
+	EstimatedPrice        float64 `json:"estimated_price"`
+	MarginBoost           float64 `json:"margin_boost"`
+	CashierScriptHinglish string  `json:"cashier_script_hinglish"`
+	Reason                string  `json:"reason"`
 }
 
 type AICrossSellResponse struct {
-	ScannedProduct string                  `json:"scanned_product"`
+	ScannedProduct  string                  `json:"scanned_product"`
 	Recommendations []AICrossSellSuggestion `json:"recommendations"`
 }
 
 // ── Dead-Stock Smart Bundler DTOs (FEAT-INV-02) ──
 type AIDeadStockBundle struct {
-	BundleName       string   `json:"bundle_name"`
-	SlowMovingItem   string   `json:"slow_moving_item"`
-	FastMovingAnchor string   `json:"fast_moving_anchor"`
-	OriginalTotal    float64  `json:"original_total"`
-	BundlePrice      float64  `json:"bundle_price"`
-	CustomerSavings  float64  `json:"customer_savings"`
-	EstimatedProfit  float64  `json:"estimated_profit"`
+	BundleName        string  `json:"bundle_name"`
+	SlowMovingItem    string  `json:"slow_moving_item"`
+	FastMovingAnchor  string  `json:"fast_moving_anchor"`
+	OriginalTotal     float64 `json:"original_total"`
+	BundlePrice       float64 `json:"bundle_price"`
+	CustomerSavings   float64 `json:"customer_savings"`
+	EstimatedProfit   float64 `json:"estimated_profit"`
 	PitchLineHinglish string  `json:"pitch_line_hinglish"`
 }
 
@@ -227,19 +227,19 @@ type AIDeadStockBundleResponse struct {
 
 // ── Respectful Psychology-Based Khata Recovery Nudges (FEAT-KHT-04) ──
 type AIRecoveryNudgeRequest struct {
-	CustomerName      string  `json:"customer_name" validate:"required"`
-	CustomerPhone     string  `json:"customer_phone" validate:"required"`
-	TotalDebt         float64 `json:"total_debt" validate:"required,min=1"`
-	DaysOverdue       int     `json:"days_overdue"`
-	DailyMicroAmount  float64 `json:"daily_micro_amount,omitempty"`
-	ShopUPIID         string  `json:"shop_upi_id,omitempty"`
-	ShopName          string  `json:"shop_name,omitempty"`
+	CustomerName     string  `json:"customer_name" validate:"required"`
+	CustomerPhone    string  `json:"customer_phone" validate:"required"`
+	TotalDebt        float64 `json:"total_debt" validate:"required,min=1"`
+	DaysOverdue      int     `json:"days_overdue"`
+	DailyMicroAmount float64 `json:"daily_micro_amount,omitempty"`
+	ShopUPIID        string  `json:"shop_upi_id,omitempty"`
+	ShopName         string  `json:"shop_name,omitempty"`
 }
 
 type AIRecoveryNudgeResponse struct {
 	CustomerName   string `json:"customer_name"`
-	GentleNudge    string `json:"gentle_nudge"`    // Soft, respectful, friendly
-	MicroPlanNudge string `json:"micro_plan_nudge"`// Option for daily chillar repayment
-	FormalNotice   string `json:"formal_notice"`   // Clear statement of balance
+	GentleNudge    string `json:"gentle_nudge"`     // Soft, respectful, friendly
+	MicroPlanNudge string `json:"micro_plan_nudge"` // Option for daily chillar repayment
+	FormalNotice   string `json:"formal_notice"`    // Clear statement of balance
 	UPIPaymentLink string `json:"upi_payment_link"`
 }

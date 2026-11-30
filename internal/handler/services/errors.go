@@ -8,20 +8,20 @@ import (
 
 var (
 	// User errors
-	ErrUserNotFound              = repository.ErrUserNotFound
-	ErrInvalidCredentials        = errors.New("invalid email or password")
-	ErrAccountInactive           = errors.New("account is inactive or suspended")
-	ErrEmailTaken                = repository.ErrDuplicateEmail
-	ErrPhoneTaken                = repository.ErrDuplicatePhone
-	ErrInvalidResetToken         = errors.New("invalid or expired password reset token")
-	ErrOTPCooldown               = errors.New("please wait 60 seconds before requesting another otp")
-	ErrOTPHourlyLimitReached     = errors.New("maximum otp limit reached for this number, please try again in 1 hour")
-	ErrOTPNotFoundOrExpired      = errors.New("otp not found or expired, please request a new one")
-	ErrInvalidOTP                = errors.New("invalid otp")
-	ErrOTPMaxAttemptsExceeded    = errors.New("too many invalid attempts, this otp has been locked. please request a new otp")
-	ErrInvalidVerificationToken  = errors.New("invalid or expired phone verification token")
-	ErrPhoneVerificationMismatch = errors.New("phone number does not match verified token")
-	ErrTokenAlreadyUsed          = repository.ErrTokenAlreadyUsed
+	ErrUserNotFound                  = repository.ErrUserNotFound
+	ErrInvalidCredentials            = errors.New("invalid email or password")
+	ErrAccountInactive               = errors.New("account is inactive or suspended")
+	ErrEmailTaken                    = repository.ErrDuplicateEmail
+	ErrPhoneTaken                    = repository.ErrDuplicatePhone
+	ErrInvalidResetToken             = errors.New("invalid or expired password reset token")
+	ErrOTPCooldown                   = errors.New("please wait 60 seconds before requesting another otp")
+	ErrOTPHourlyLimitReached         = errors.New("maximum otp limit reached for this number, please try again in 1 hour")
+	ErrOTPNotFoundOrExpired          = errors.New("otp not found or expired, please request a new one")
+	ErrInvalidOTP                    = errors.New("invalid otp")
+	ErrOTPMaxAttemptsExceeded        = errors.New("too many invalid attempts, this otp has been locked. please request a new otp")
+	ErrInvalidVerificationToken      = errors.New("invalid or expired phone verification token")
+	ErrPhoneVerificationMismatch     = errors.New("phone number does not match verified token")
+	ErrTokenAlreadyUsed              = repository.ErrTokenAlreadyUsed
 	ErrCustomerCannotLoginAsMerchant = errors.New("this account is already registered as a Customer. Please use a separate Merchant account")
 
 	// Shop errors
@@ -51,8 +51,8 @@ var (
 	ErrInvalidVerificationCode = errors.New("invalid pickup code or reservation number")
 
 	// Review errors
-	ErrReviewNotFound          = errors.New("review not found")
+	ErrReviewNotFound = errors.New("review not found")
 
 	// Khata errors
-	ErrCreditLimitExceeded     = errors.New("customer credit limit exceeded")
+	ErrCreditLimitExceeded = errors.New("customer credit limit exceeded")
 )

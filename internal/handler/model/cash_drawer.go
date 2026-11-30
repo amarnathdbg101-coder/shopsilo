@@ -60,4 +60,3 @@ type CashDrawerEvent struct {
 	Reason      string              `json:"reason"`
 	CreatedAt   time.Time           `json:"created_at"`
 }
-

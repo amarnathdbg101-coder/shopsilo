@@ -119,4 +119,3 @@ func (s *MarginService) AutoPopulateHotkeys(ctx context.Context, shopOwnerUserID
 		Count:   len(hotkeys),
 	}, nil
 }
-

@@ -30,9 +30,9 @@ func TestValidateGS1Checksum(t *testing.T) {
 		valid   bool
 	}{
 		// Valid EAN-13
-		{"8901058852233", true},  // Maggi
-		{"8901030383786", true},  // Surf Excel
-		{"8901030018800", true},  // Lifebuoy
+		{"8901058852233", true}, // Maggi
+		{"8901030383786", true}, // Surf Excel
+		{"8901030018800", true}, // Lifebuoy
 		// Corrupted / Tampered EAN-13 (wrong last digit)
 		{"8901058852238", false},
 		{"8901030383780", false},

@@ -19,13 +19,13 @@ const (
 type Location struct {
 	ID            string       `json:"id"`
 	ShopID        string       `json:"shop_id"`
-	Name          string       `json:"name"`           // e.g. "Main Showroom", "Basement Godown #1"
-	Code          string       `json:"code"`           // e.g. "MAIN", "GDN-1"
-	Type          LocationType `json:"type"`           // RETAIL_STORE, WAREHOUSE, GODOWN, OUTLET
+	Name          string       `json:"name"` // e.g. "Main Showroom", "Basement Godown #1"
+	Code          string       `json:"code"` // e.g. "MAIN", "GDN-1"
+	Type          LocationType `json:"type"` // RETAIL_STORE, WAREHOUSE, GODOWN, OUTLET
 	Address       string       `json:"address,omitempty"`
 	ContactPerson string       `json:"contact_person,omitempty"`
 	ContactPhone  string       `json:"contact_phone,omitempty"`
-	IsDefault     bool         `json:"is_default"`     // Primary sales counter for default checkout
+	IsDefault     bool         `json:"is_default"` // Primary sales counter for default checkout
 	IsActive      bool         `json:"is_active"`
 	CreatedAt     time.Time    `json:"created_at"`
 	UpdatedAt     time.Time    `json:"updated_at"`
@@ -50,29 +50,29 @@ type ProductVariant struct {
 	CostPrice    float64    `json:"cost_price"`             // Wholesale Purchase / Kharid Price (₹)
 	ComparePrice float64    `json:"compare_price"`          // MRP (₹)
 	Weight       float64    `json:"weight,omitempty"`
-	ImageURL     string     `json:"image_url,omitempty"`    // Variant-specific photo
+	ImageURL     string     `json:"image_url,omitempty"` // Variant-specific photo
 	IsActive     bool       `json:"is_active"`
-	AvailableQty int        `json:"available_qty,omitempty"`// Joined stock quantity across selected location
+	AvailableQty int        `json:"available_qty,omitempty"` // Joined stock quantity across selected location
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 // LocationInventory tracks physical stock at a specific location for either a parent product or variant SKU.
 type LocationInventory struct {
-	ID                string     `json:"id"`
-	ShopID            string     `json:"shop_id"`
-	LocationID        string     `json:"location_id"`
-	LocationName      string     `json:"location_name,omitempty"`
-	ProductID         string     `json:"product_id"`
-	ProductName       string     `json:"product_name,omitempty"`
-	VariantID         *string    `json:"variant_id,omitempty"`
-	VariantTitle      string     `json:"variant_title,omitempty"`
-	VariantSKU        string     `json:"variant_sku,omitempty"`
-	Quantity          int        `json:"quantity"`           // Physical count on shelf / rack
-	ReservedQuantity  int        `json:"reserved_quantity"`  // Held in pending cart / customer reserve
-	AvailableQuantity int        `json:"available_quantity"` // Quantity - ReservedQuantity
-	LowStockThreshold int        `json:"low_stock_threshold"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID                string    `json:"id"`
+	ShopID            string    `json:"shop_id"`
+	LocationID        string    `json:"location_id"`
+	LocationName      string    `json:"location_name,omitempty"`
+	ProductID         string    `json:"product_id"`
+	ProductName       string    `json:"product_name,omitempty"`
+	VariantID         *string   `json:"variant_id,omitempty"`
+	VariantTitle      string    `json:"variant_title,omitempty"`
+	VariantSKU        string    `json:"variant_sku,omitempty"`
+	Quantity          int       `json:"quantity"`           // Physical count on shelf / rack
+	ReservedQuantity  int       `json:"reserved_quantity"`  // Held in pending cart / customer reserve
+	AvailableQuantity int       `json:"available_quantity"` // Quantity - ReservedQuantity
+	LowStockThreshold int       `json:"low_stock_threshold"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 // TransferStatus represents the workflow stage of inter-store or godown-to-counter stock movements.
@@ -82,7 +82,7 @@ const (
 	TransferStatusPending    TransferStatus = "PENDING"    // Transfer requisition created
 	TransferStatusApproved   TransferStatus = "APPROVED"   // Manager approved transfer
 	TransferStatusDispatched TransferStatus = "DISPATCHED" // Stock packed and left source godown
-	TransferStatusInTransit  TransferStatus = "IN_TRANSIT"  // On delivery vehicle / cart
+	TransferStatusInTransit  TransferStatus = "IN_TRANSIT" // On delivery vehicle / cart
 	TransferStatusReceived   TransferStatus = "RECEIVED"   // Physically counted at destination
 	TransferStatusReconciled TransferStatus = "RECONCILED" // Stock balances permanently updated
 	TransferStatusCancelled  TransferStatus = "CANCELLED"  // Requisition aborted
@@ -92,7 +92,7 @@ const (
 type StockTransfer struct {
 	ID               string              `json:"id"`
 	ShopID           string              `json:"shop_id"`
-	TransferNumber   string              `json:"transfer_number"`    // e.g. "TRF-202611-0001"
+	TransferNumber   string              `json:"transfer_number"` // e.g. "TRF-202611-0001"
 	FromLocationID   string              `json:"from_location_id"`
 	FromLocationName string              `json:"from_location_name,omitempty"`
 	ToLocationID     string              `json:"to_location_id"`

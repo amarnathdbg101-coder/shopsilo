@@ -89,7 +89,7 @@ func (r *BatchRepo) GetByID(ctx context.Context, batchID string) (*model.Product
 		return nil, err
 	}
 	today := time.Now().Truncate(24 * time.Hour)
-	b.DaysToExpiry = int(b.ExpiryDate.Truncate(24 * time.Hour).Sub(today).Hours() / 24)
+	b.DaysToExpiry = int(b.ExpiryDate.Truncate(24*time.Hour).Sub(today).Hours() / 24)
 	return b, nil
 }
 
@@ -130,7 +130,7 @@ func (r *BatchRepo) ListNearExpiry(ctx context.Context, shopID string, daysWindo
 			return nil, err
 		}
 		today := time.Now().Truncate(24 * time.Hour)
-		b.DaysToExpiry = int(b.ExpiryDate.Truncate(24 * time.Hour).Sub(today).Hours() / 24)
+		b.DaysToExpiry = int(b.ExpiryDate.Truncate(24*time.Hour).Sub(today).Hours() / 24)
 		batches = append(batches, b)
 	}
 	return batches, nil
@@ -326,7 +326,7 @@ func (r *BatchRepo) ApplyBatchMarkdown(ctx context.Context, shopID string, batch
 	b.IsMarkdownApplied = true
 	b.Status = model.BatchStatusNearExpiry
 	today := time.Now().Truncate(24 * time.Hour)
-	b.DaysToExpiry = int(b.ExpiryDate.Truncate(24 * time.Hour).Sub(today).Hours() / 24)
+	b.DaysToExpiry = int(b.ExpiryDate.Truncate(24*time.Hour).Sub(today).Hours() / 24)
 	return b, nil
 }
 
@@ -385,7 +385,6 @@ func (r *BatchRepo) WriteOff(ctx context.Context, shopID string, batchID string,
 	b.Quantity = newQty
 	b.Status = newStatus
 	today := time.Now().Truncate(24 * time.Hour)
-	b.DaysToExpiry = int(b.ExpiryDate.Truncate(24 * time.Hour).Sub(today).Hours() / 24)
+	b.DaysToExpiry = int(b.ExpiryDate.Truncate(24*time.Hour).Sub(today).Hours() / 24)
 	return b, nil
 }
-

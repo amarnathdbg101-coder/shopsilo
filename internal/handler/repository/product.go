@@ -1,4 +1,4 @@
-﻿// Package repository handle db query.
+// Package repository handle db query.
 package repository
 
 import (
@@ -888,43 +888,43 @@ func (r *ProductRepo) FindAll(ctx context.Context, filter dto.ProductFilter) ([]
 			args = append(args, cleanSearchDigits, "%"+cleanSearchDigits+"%")
 			argIdx += 2
 		} else {
-		groups := utils.ExpandHinglishSearchGroups(filter.Search)
-		if len(groups) > 0 {
-			for _, group := range groups {
-				var groupOrs []string
-				for _, term := range group.Terms {
-					cleanTerm := strings.TrimSpace(term)
-					if cleanTerm == "" {
-						continue
+			groups := utils.ExpandHinglishSearchGroups(filter.Search)
+			if len(groups) > 0 {
+				for _, group := range groups {
+					var groupOrs []string
+					for _, term := range group.Terms {
+						cleanTerm := strings.TrimSpace(term)
+						if cleanTerm == "" {
+							continue
+						}
+						wild := "%" + cleanTerm + "%"
+						if len(cleanTerm) >= 3 {
+							groupOrs = append(groupOrs, fmt.Sprintf("(p.name ILIKE $%d OR word_similarity($%d, p.name) >= 0.35 OR p.name %% $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx+1, argIdx+1, argIdx, argIdx, argIdx, argIdx, argIdx))
+							args = append(args, wild, cleanTerm)
+							argIdx += 2
+						} else {
+							groupOrs = append(groupOrs, fmt.Sprintf("(p.name ILIKE $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
+							args = append(args, wild)
+							argIdx++
+						}
 					}
-					wild := "%" + cleanTerm + "%"
-					if len(cleanTerm) >= 3 {
-						groupOrs = append(groupOrs, fmt.Sprintf("(p.name ILIKE $%d OR word_similarity($%d, p.name) >= 0.35 OR p.name %% $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx+1, argIdx+1, argIdx, argIdx, argIdx, argIdx, argIdx))
-						args = append(args, wild, cleanTerm)
-						argIdx += 2
-					} else {
-						groupOrs = append(groupOrs, fmt.Sprintf("(p.name ILIKE $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
-						args = append(args, wild)
-						argIdx++
+					if len(groupOrs) > 0 {
+						whereClauses = append(whereClauses, "("+strings.Join(groupOrs, " OR ")+")")
 					}
 				}
-				if len(groupOrs) > 0 {
-					whereClauses = append(whereClauses, "("+strings.Join(groupOrs, " OR ")+")")
-				}
-			}
-		} else {
-			cleanTerm := strings.TrimSpace(filter.Search)
-			wild := "%" + cleanTerm + "%"
-			if len(cleanTerm) >= 3 {
-				whereClauses = append(whereClauses, fmt.Sprintf("(p.name ILIKE $%d OR word_similarity($%d, p.name) >= 0.35 OR p.name %% $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx+1, argIdx+1, argIdx, argIdx, argIdx, argIdx, argIdx))
-				args = append(args, wild, cleanTerm)
-				argIdx += 2
 			} else {
-				whereClauses = append(whereClauses, fmt.Sprintf("(p.name ILIKE $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
-				args = append(args, wild)
-				argIdx++
+				cleanTerm := strings.TrimSpace(filter.Search)
+				wild := "%" + cleanTerm + "%"
+				if len(cleanTerm) >= 3 {
+					whereClauses = append(whereClauses, fmt.Sprintf("(p.name ILIKE $%d OR word_similarity($%d, p.name) >= 0.35 OR p.name %% $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx+1, argIdx+1, argIdx, argIdx, argIdx, argIdx, argIdx))
+					args = append(args, wild, cleanTerm)
+					argIdx += 2
+				} else {
+					whereClauses = append(whereClauses, fmt.Sprintf("(p.name ILIKE $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.description, '') ILIKE $%d OR p.slug ILIKE $%d OR immutable_array_to_string(p.tags, ' ') ILIKE $%d OR COALESCE(p.attributes::text, '') ILIKE $%d)", argIdx, argIdx, argIdx, argIdx, argIdx, argIdx))
+					args = append(args, wild)
+					argIdx++
+				}
 			}
-		}
 		}
 	}
 
@@ -1381,4 +1381,3 @@ func (r *ProductRepo) BatchToggleStatus(ctx context.Context, shopID string, prod
 	}
 	return cmdTag.RowsAffected(), nil
 }
-

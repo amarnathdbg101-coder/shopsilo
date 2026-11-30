@@ -6,9 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
-	"github.com/xuri/excelize/v2"
 	"errors"
 	"fmt"
+	"github.com/xuri/excelize/v2"
 	"io"
 	"math"
 	"math/rand"
@@ -1138,7 +1138,7 @@ func MapProductToMerchantDTO(p *model.Product) *dto.MerchantProductResponseDTO {
 	marginAmt := p.Price - p.CostPrice
 	var marginPct float64
 	if p.Price > 0 {
-		marginPct = math.Round((marginAmt / p.Price) * 10000) / 100
+		marginPct = math.Round((marginAmt/p.Price)*10000) / 100
 	}
 
 	isLowStock := p.StockQuantity <= p.MinStock
@@ -1241,7 +1241,6 @@ func (s *ProductService) ListMerchantProducts(ctx context.Context, userID string
 		TotalPages: totalPages,
 	}, nil
 }
-
 
 // BulkImportProductsFromExcel parses Excel (.xlsx) data with streaming row iterator.
 func (s *ProductService) BulkImportProductsFromExcel(ctx context.Context, userID string, excelReader io.Reader, updateExisting bool) (*dto.BulkImportResponse, error) {
@@ -1361,8 +1360,8 @@ func (s *ProductService) GenerateExcelImportTemplate() ([]byte, error) {
 
 	// Style header
 	headerStyle, err := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{Bold: true, Color: "#FFFFFF", Size: 11},
-		Fill: excelize.Fill{Type: "pattern", Color: []string{"#2563EB"}, Pattern: 1},
+		Font:      &excelize.Font{Bold: true, Color: "#FFFFFF", Size: 11},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#2563EB"}, Pattern: 1},
 		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
 	})
 	if err == nil {

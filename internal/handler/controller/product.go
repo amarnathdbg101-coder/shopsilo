@@ -468,16 +468,18 @@ func (c *ProductController) ListMyShopProducts(w http.ResponseWriter, r *http.Re
 
 	barcode := strings.TrimSpace(query.Get("barcode"))
 	filter := dto.ProductFilter{
-		ShopID:     shop.ID,
-		Barcode:    barcode,
-		Search:     search,
+		ShopID:  shop.ID,
+		Barcode: barcode,
+		Search:  search,
 		CategoryID: func() string {
-			if c := query.Get("category_id"); c != "" { return c }
+			if c := query.Get("category_id"); c != "" {
+				return c
+			}
 			return query.Get("category")
 		}(),
-		SortBy:     query.Get("sort_by"),
-		Page:       page,
-		Limit:      limit,
+		SortBy: query.Get("sort_by"),
+		Page:   page,
+		Limit:  limit,
 	}
 
 	result, err := c.productService.ListProducts(r.Context(), filter)
@@ -535,20 +537,22 @@ func (c *ProductController) ListByShop(w http.ResponseWriter, r *http.Request) {
 	size := strings.TrimSpace(query.Get("size"))
 	color := strings.TrimSpace(query.Get("color"))
 	filter := dto.ProductFilter{
-		ShopID:     shop.ID,
-		Barcode:    barcode,
-		Search:     search,
+		ShopID:  shop.ID,
+		Barcode: barcode,
+		Search:  search,
 		CategoryID: func() string {
-			if c := query.Get("category_id"); c != "" { return c }
+			if c := query.Get("category_id"); c != "" {
+				return c
+			}
 			return query.Get("category")
 		}(),
-		MinPrice:   minPrice,
-		MaxPrice:   maxPrice,
-		SortBy:     sortBy,
-		Page:       page,
-		Limit:      limit,
-		Size:       size,
-		Color:      color,
+		MinPrice: minPrice,
+		MaxPrice: maxPrice,
+		SortBy:   sortBy,
+		Page:     page,
+		Limit:    limit,
+		Size:     size,
+		Color:    color,
 	}
 
 	result, err := c.productService.ListProducts(r.Context(), filter)
@@ -594,13 +598,17 @@ func (c *ProductController) FindNearby(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		lat, lng, radiusKm,
 		func() string {
-			if q := query.Get("q"); q != "" { return q }
+			if q := query.Get("q"); q != "" {
+				return q
+			}
 			return query.Get("search")
 		}(),
 		func() string {
-		if c := query.Get("category"); c != "" { return c }
-		return query.Get("category_id")
-	}(),
+			if c := query.Get("category"); c != "" {
+				return c
+			}
+			return query.Get("category_id")
+		}(),
 		openNow,
 		page, limit,
 	)
@@ -1027,5 +1035,3 @@ func (c *ProductController) DownloadImportTemplate(w http.ResponseWriter, r *htt
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(csvBytes)
 }
-
-

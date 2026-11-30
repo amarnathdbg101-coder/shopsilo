@@ -271,4 +271,3 @@ func TestMilestone4CoreEngines(t *testing.T) {
 			summary2.Plan.Status, summary2.ProgressPercent, len(summary2.Payments))
 	})
 }
-

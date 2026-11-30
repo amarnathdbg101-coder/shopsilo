@@ -268,18 +268,18 @@ type ProcessPOSReturnResponse struct {
 
 // POSBillSummaryItem represents a clean sale item for listing and history screens.
 type POSBillSummaryItem struct {
-	ID             string              `json:"id"`
-	BillNumber     string              `json:"bill_number"`
-	CustomerPhone  string              `json:"customer_phone,omitempty"`
-	CustomerName   string              `json:"customer_name,omitempty"`
-	Subtotal       float64             `json:"subtotal"`
-	DiscountAmount float64             `json:"discount_amount"`
-	TotalAmount    float64             `json:"total_amount"`
-	RefundedAmount float64             `json:"refunded_amount"`
-	PaymentMethod  string              `json:"payment_method"`
-	Status         string              `json:"status"`
-	CreatedAt      string              `json:"created_at"`
-	ItemsCount     int                 `json:"items_count"`
+	ID             string               `json:"id"`
+	BillNumber     string               `json:"bill_number"`
+	CustomerPhone  string               `json:"customer_phone,omitempty"`
+	CustomerName   string               `json:"customer_name,omitempty"`
+	Subtotal       float64              `json:"subtotal"`
+	DiscountAmount float64              `json:"discount_amount"`
+	TotalAmount    float64              `json:"total_amount"`
+	RefundedAmount float64              `json:"refunded_amount"`
+	PaymentMethod  string               `json:"payment_method"`
+	Status         string               `json:"status"`
+	CreatedAt      string               `json:"created_at"`
+	ItemsCount     int                  `json:"items_count"`
 	Items          []*model.POSBillItem `json:"items,omitempty"`
 }
 

@@ -295,4 +295,3 @@ func (s *InventoryService) GetDemandWatchlist(ctx context.Context, shopOwnerUser
 		Items:                 items,
 	}, nil
 }
-

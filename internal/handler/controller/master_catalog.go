@@ -10,9 +10,9 @@ import (
 
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
+	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"shopMe/internal/handler/services"
 )
 
 // MasterCatalogController handles HTTP requests for master catalog lookup and admin seeding.

@@ -169,14 +169,29 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 func (r *POSRepo) GetDailySummary(ctx context.Context, shopID string, date time.Time) (*model.DailySalesSummary, error) {
 	startOfDay, endOfDay := utils.IndianDayBounds(date)
 
+	// BUG-FIX: Previous query matched only payment_method='cash'/'upi'/'card' for breakdowns.
+	// When a split payment is made (payment_method='split'), the sub-amounts (cash_amount, online_amount)
+	// were entirely missed — breakdown summed to 0 even though total_revenue was correct.
+	// Fix: Use the actual split columns (cash_amount, online_amount) when payment_method='split'.
 	query := `
 		SELECT 
 			COUNT(id) AS total_bills,
 			COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0.0) AS total_revenue,
 			COALESCE(SUM(total_cost), 0.0) AS total_cost,
-			COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0.0) AS cash_total,
-			COALESCE(SUM(CASE WHEN payment_method = 'upi' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0.0) AS upi_total,
-			COALESCE(SUM(CASE WHEN payment_method = 'card' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0.0) AS card_total
+			COALESCE(SUM(CASE
+				WHEN payment_method = 'cash' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0))
+				WHEN payment_method = 'split' AND COALESCE(cash_amount, 0) > 0 THEN COALESCE(cash_amount, 0)
+				ELSE 0
+			END), 0.0) AS cash_total,
+			COALESCE(SUM(CASE
+				WHEN payment_method IN ('upi', 'online') THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0))
+				WHEN payment_method = 'split' AND COALESCE(online_amount, 0) > 0 THEN COALESCE(online_amount, 0)
+				ELSE 0
+			END), 0.0) AS upi_total,
+			COALESCE(SUM(CASE
+				WHEN payment_method = 'card' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0))
+				ELSE 0
+			END), 0.0) AS card_total
 		FROM pos_bills
 		WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3
 	`
@@ -438,7 +453,7 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 				COALESCE(SUM(total_amount), 0) AS total_gross_sales,
 				COUNT(*) AS total_bills_count
 			FROM pos_bills
-			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3
+			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3 AND COALESCE(status, 'completed') != 'cancelled'
 		),
 		khata_summary AS (
 			SELECT
@@ -506,7 +521,7 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 			b.created_at
 		FROM pos_bill_items bi
 		JOIN pos_bills b ON bi.bill_id = b.id
-		WHERE b.shop_id = $1 AND b.created_at >= $2 AND b.created_at < $3
+		WHERE b.shop_id = $1 AND b.created_at >= $2 AND b.created_at < $3 AND COALESCE(b.status, 'completed') != 'cancelled'
 		ORDER BY b.created_at DESC
 	`
 	iRows, err := r.db.Query(ctx, itemsQuery, shopID, startOfDay, endOfDay)
@@ -524,21 +539,6 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 		report.SoldItems = soldItems
 	}
 
-	// 2. Smart fallback: If today has 0 bills and 0 items sold, check if there are records in the 10-day retention window
-	if report.TotalBillsCount == 0 && len(report.SoldItems) == 0 {
-		if rollingReport, rErr := r.GetRolling10DayCloseReport(ctx, shopID); rErr == nil && rollingReport.TotalBillsCount > 0 {
-			rollingReport.Date = fmt.Sprintf("%s (10-Day Retention Archive)", dateStr)
-			return rollingReport, nil
-		}
-	}
-
-	// 3. Automatically delete expired sales older than 10 days (10-Day Rolling Policy)
-	go func() {
-		pruneCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = r.db.Exec(pruneCtx, "DELETE FROM pos_bills WHERE created_at < NOW() - INTERVAL '10 days'")
-	}()
-
 	return report, nil
 }
 
@@ -554,7 +554,7 @@ func (r *POSRepo) GetRolling10DayCloseReport(ctx context.Context, shopID string)
 				COALESCE(SUM(total_amount), 0) AS total_gross_sales,
 				COUNT(*) AS total_bills_count
 			FROM pos_bills
-			WHERE shop_id = $1 AND created_at >= NOW() - INTERVAL '10 days'
+			WHERE shop_id = $1 AND created_at >= NOW() - INTERVAL '10 days' AND COALESCE(status, 'completed') != 'cancelled'
 		),
 		khata_summary AS (
 			SELECT
@@ -622,7 +622,7 @@ func (r *POSRepo) GetRolling10DayCloseReport(ctx context.Context, shopID string)
 			b.created_at
 		FROM pos_bill_items bi
 		JOIN pos_bills b ON bi.bill_id = b.id
-		WHERE b.shop_id = $1 AND b.created_at >= NOW() - INTERVAL '10 days'
+		WHERE b.shop_id = $1 AND b.created_at >= NOW() - INTERVAL '10 days' AND COALESCE(b.status, 'completed') != 'cancelled'
 		ORDER BY b.created_at DESC
 	`
 	iRows, err := r.db.Query(ctx, itemsQuery, shopID)
@@ -651,6 +651,7 @@ func (r *POSRepo) GetMonthlyGSTReport(ctx context.Context, shopID string, year, 
 			COALESCE(SUM(total_amount), 0) AS total_gross_sales
 		FROM pos_bills
 		WHERE shop_id = $1
+		  AND COALESCE(status, 'completed') != 'cancelled'
 		  AND EXTRACT(YEAR FROM created_at) = $2
 		  AND EXTRACT(MONTH FROM created_at) = $3
 	`
@@ -809,7 +810,8 @@ func (r *POSRepo) DeleteParkedBill(ctx context.Context, shopID, id string) error
 
 // GetWeeklyScorecardData computes weekly revenue, growth %, tender breakdown, and net khata cash flow.
 func (r *POSRepo) GetWeeklyScorecardData(ctx context.Context, shopID string) (*dto.WeeklyScorecardResponse, error) {
-	now := time.Now()
+	// Use IST "now" so week boundaries align with the merchant's local calendar (not UTC).
+	now := utils.IndianNow()
 	currStart := now.AddDate(0, 0, -7)
 	prevStart := now.AddDate(0, 0, -14)
 
@@ -826,6 +828,8 @@ func (r *POSRepo) GetWeeklyScorecardData(ctx context.Context, shopID string) (*d
 	wg.Add(5)
 
 	// 1. Current 7 days sales & tender breakdown
+	// BUG-FIX: Added COALESCE(status,'completed') != 'cancelled' filter.
+	// Previously cancelled bills were counted in weekly revenue, inflating the number.
 	go func() {
 		defer wg.Done()
 		currQuery := `
@@ -837,6 +841,7 @@ func (r *POSRepo) GetWeeklyScorecardData(ctx context.Context, shopID string) (*d
 				COALESCE(SUM(CASE WHEN khata_amount > 0 THEN khata_amount WHEN payment_method IN ('credit', 'khata') THEN total_amount ELSE 0 END), 0)
 			FROM pos_bills
 			WHERE shop_id = $1 AND created_at >= $2
+			  AND COALESCE(status, 'completed') != 'cancelled'
 		`
 		currErr = r.db.QueryRow(ctx, currQuery, shopID, currStart).Scan(
 			&res.TotalBillsCount,
@@ -853,12 +858,14 @@ func (r *POSRepo) GetWeeklyScorecardData(ctx context.Context, shopID string) (*d
 	}()
 
 	// 2. Previous 7 days revenue for growth %
+	// BUG-FIX: Added cancelled filter — previous week was also including voided bills.
 	go func() {
 		defer wg.Done()
 		prevQuery := `
 			SELECT COALESCE(SUM(total_amount), 0)
 			FROM pos_bills
 			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3
+			  AND COALESCE(status, 'completed') != 'cancelled'
 		`
 		prevErr = r.db.QueryRow(ctx, prevQuery, shopID, prevStart, currStart).Scan(&res.PreviousWeekRevenue)
 	}()
@@ -875,6 +882,7 @@ func (r *POSRepo) GetWeeklyScorecardData(ctx context.Context, shopID string) (*d
 	}()
 
 	// 4. Top 5 selling products by volume in last 7 days
+	// BUG-FIX: Added cancelled filter — cancelled bill items should not count toward bestseller list.
 	var topProducts []*dto.WeeklyTopProductItem
 	go func() {
 		defer wg.Done()
@@ -883,6 +891,7 @@ func (r *POSRepo) GetWeeklyScorecardData(ctx context.Context, shopID string) (*d
 			FROM pos_bill_items i
 			JOIN pos_bills b ON i.bill_id = b.id
 			WHERE b.shop_id = $1 AND b.created_at >= $2
+			  AND COALESCE(b.status, 'completed') != 'cancelled'
 			GROUP BY i.product_id, i.product_name
 			ORDER BY units_sold DESC
 			LIMIT 5
@@ -1230,9 +1239,6 @@ func (r *POSRepo) CancelBillWithTx(ctx context.Context, tx pgx.Tx, shopID, billN
 	return bill, nil
 }
 
-
-
-
 // ListBills retrieves paginated POS bills with total sales metrics and items.
 func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int, dateFilter string) (*dto.POSBillListResponse, error) {
 	if page < 1 {
@@ -1269,12 +1275,10 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 		argIdx++
 	}
 
-	// Auto-prune sales older than 10 days in background
-	go func() {
-		pruneCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = r.db.Exec(pruneCtx, "DELETE FROM pos_bills WHERE created_at < NOW() - INTERVAL '10 days'")
-	}()
+	// BUG-FIX: Removed destructive background auto-prune goroutine that permanently deleted
+	// pos_bills older than 10 days. Deleting bills broke Monthly Profit, GST Reports,
+	// Dead Stock (45d), and Market Basket (60d) analytics. The 10-day view window is
+	// already enforced by the WHERE filter above without destroying historical records.
 
 	// 1. Get today's total metrics
 	var todayBills int

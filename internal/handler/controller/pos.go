@@ -529,10 +529,6 @@ func (c *POSController) ProcessPOSReturn(w http.ResponseWriter, r *http.Request)
 	reuse.Success(w, "POS return processed and inventory restocked successfully", res)
 }
 
-
-
-
-
 // ListSales returns paginated sales history with summary metrics (Protected - Shop)
 func (c *POSController) ListSales(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetUserFromContext(r.Context())

@@ -1,4 +1,4 @@
-﻿// Package controller handler http work.
+// Package controller handler http work.
 package controller
 
 import (

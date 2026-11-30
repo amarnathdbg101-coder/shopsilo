@@ -295,4 +295,3 @@ func (r *ScanAndGoRepo) MarkConverted(ctx context.Context, sessionID, billID str
 	_, err := r.db.Exec(ctx, query, billID, sessionID)
 	return err
 }
-

@@ -16,13 +16,13 @@ import (
 )
 
 var (
-	ErrLocationNotFound        = errors.New("location not found")
-	ErrLocationCodeTaken       = errors.New("location code is already in use for this shop")
-	ErrVariantNotFound         = errors.New("product variant not found")
-	ErrVariantSKUTaken         = errors.New("variant SKU is already in use for this shop")
-	ErrTransferNotFound        = errors.New("stock transfer not found")
-	ErrInvalidTransferState       = errors.New("invalid stock transfer state transition")
-	ErrInsufficientLocationStock  = errors.New("insufficient stock in source location for transfer")
+	ErrLocationNotFound          = errors.New("location not found")
+	ErrLocationCodeTaken         = errors.New("location code is already in use for this shop")
+	ErrVariantNotFound           = errors.New("product variant not found")
+	ErrVariantSKUTaken           = errors.New("variant SKU is already in use for this shop")
+	ErrTransferNotFound          = errors.New("stock transfer not found")
+	ErrInvalidTransferState      = errors.New("invalid stock transfer state transition")
+	ErrInsufficientLocationStock = errors.New("insufficient stock in source location for transfer")
 )
 
 // LocationRepo handles multi-store godown locations, variant matrices, and stock movements.

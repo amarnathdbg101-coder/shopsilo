@@ -32,4 +32,3 @@ type ShopHotkeysListResponse struct {
 	Hotkeys []*model.ShopHotkey `json:"hotkeys"`
 	Count   int                 `json:"count"`
 }
-

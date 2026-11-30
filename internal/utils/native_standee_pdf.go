@@ -192,4 +192,3 @@ func GenerateNativeStoreStandeePDF(shop *model.Shop) ([]byte, error) {
 
 	return pdf.GetBytesPdfReturnErr()
 }
-

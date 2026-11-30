@@ -8,12 +8,12 @@ const (
 	TargetTypeProduct = "product"
 	TargetTypeReview  = "review"
 
-	ReasonSexualContent     = "sexual_content"
-	ReasonCounterfeitFake   = "counterfeit_fake"
-	ReasonScamFraud         = "scam_fraud"
-	ReasonHarassment        = "harassment"
-	ReasonIllegalSubstance  = "illegal_substance"
-	ReasonOther             = "other"
+	ReasonSexualContent    = "sexual_content"
+	ReasonCounterfeitFake  = "counterfeit_fake"
+	ReasonScamFraud        = "scam_fraud"
+	ReasonHarassment       = "harassment"
+	ReasonIllegalSubstance = "illegal_substance"
+	ReasonOther            = "other"
 
 	ReportStatusPending     = "pending"
 	ReportStatusReviewed    = "reviewed"

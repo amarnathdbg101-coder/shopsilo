@@ -58,4 +58,3 @@ func (c *EODReportController) DownloadEndOfDayPLPDF(w http.ResponseWriter, r *ht
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(pdfBytes)
 }
-

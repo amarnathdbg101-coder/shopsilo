@@ -216,4 +216,3 @@ func (s *BatchService) WriteOffBatch(ctx context.Context, shopOwnerUserID string
 	InvalidateAnalyticsCache(shop.ID)
 	return updated, nil
 }
-

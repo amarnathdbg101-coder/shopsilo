@@ -424,7 +424,6 @@ func (r *LoyaltyRepo) ListAllActiveOffers(ctx context.Context, category string, 
 	return offers, nil
 }
 
-
 func (r *LoyaltyRepo) GetUserLoyalty(ctx context.Context, userID string) (*model.LoyaltySummary, error) {
 	query := `SELECT COALESCE(name, 'Customer'), COALESCE(loyalty_points, 0) FROM users WHERE id = $1`
 	var name string

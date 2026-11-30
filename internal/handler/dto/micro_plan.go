@@ -26,4 +26,3 @@ type MicroPlanSummaryResponse struct {
 	Payments        []*model.KhataMicroPayment `json:"payments"`
 	ProgressPercent float64                    `json:"progress_percent"` // 0.0 - 100.0%
 }
-

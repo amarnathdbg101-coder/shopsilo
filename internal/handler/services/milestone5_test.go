@@ -98,4 +98,3 @@ func TestAutomatedEndOfDayPLPDF(t *testing.T) {
 			len(pdfBytes), len(pdf10Bytes), string(pdfBytes[:5]))
 	})
 }
-

@@ -212,7 +212,6 @@ func TestCheckPostGIS(t *testing.T) {
 	}
 }
 
-
 func TestShopSearchByAddressAndFuzzy(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
@@ -349,7 +348,6 @@ func checkPostGISHelper(t *testing.T) {
 		}
 	}
 }
-
 
 func TestHierarchicalGeoAndShopScopedSearch(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")
@@ -637,8 +635,6 @@ func checkPostGISHelper2(t *testing.T) {
 		}
 	}
 }
-
-
 
 func TestInStoreBarcodeScanFastPath(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")

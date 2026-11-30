@@ -78,15 +78,15 @@ func (p ProcurementPDFItem) IsValid() bool {
 func (p *ProcurementPDFItem) UnmarshalJSON(data []byte) error {
 	type Alias ProcurementPDFItem
 	aux := &struct {
-		ProductName    string `json:"product_name"`
-		ItemName       string `json:"item_name"`
-		Title          string `json:"title"`
-		Item           string `json:"item"`
-		DealerName     string `json:"dealer_name"`
-		Wholesaler     string `json:"wholesaler"`
-		Price          string `json:"price"`
-		Rate           string `json:"rate"`
-		Quantity       string `json:"quantity"`
+		ProductName string `json:"product_name"`
+		ItemName    string `json:"item_name"`
+		Title       string `json:"title"`
+		Item        string `json:"item"`
+		DealerName  string `json:"dealer_name"`
+		Wholesaler  string `json:"wholesaler"`
+		Price       string `json:"price"`
+		Rate        string `json:"rate"`
+		Quantity    string `json:"quantity"`
 		*Alias
 	}{
 		Alias: (*Alias)(p),

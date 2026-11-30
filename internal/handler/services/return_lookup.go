@@ -48,4 +48,3 @@ func (s *ReturnLookupService) LookupReturn(ctx context.Context, shopOwnerUserID 
 		Results: items,
 	}, nil
 }
-

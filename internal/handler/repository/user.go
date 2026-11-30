@@ -1,4 +1,4 @@
-﻿// Package repository handle db query.
+// Package repository handle db query.
 package repository
 
 import (
@@ -15,10 +15,10 @@ import (
 )
 
 var (
-	ErrUserNotFound      = errors.New("user not found")
-	ErrDuplicateEmail    = errors.New("email already registered")
-	ErrDuplicatePhone    = errors.New("phone number already registered")
-	ErrTokenAlreadyUsed  = errors.New("verification token already consumed or expired")
+	ErrUserNotFound     = errors.New("user not found")
+	ErrDuplicateEmail   = errors.New("email already registered")
+	ErrDuplicatePhone   = errors.New("phone number already registered")
+	ErrTokenAlreadyUsed = errors.New("verification token already consumed or expired")
 )
 
 type UserRepo struct {
@@ -242,6 +242,7 @@ func (r *UserRepo) FindByEmail(ctx context.Context, email string) (*model.User, 
 	}
 	return u, nil
 }
+
 // FindByEmailOrPhone uses an index-backed UNION ALL statement across PostgreSQL functional indexes
 // idx_users_lower_email and idx_users_phone for 0.2ms execution.
 func (r *UserRepo) FindByEmailOrPhone(ctx context.Context, identifier string) (*model.User, error) {
@@ -329,6 +330,7 @@ func (r *UserRepo) FindByID(ctx context.Context, id string) (*model.User, error)
 	}
 	return u, nil
 }
+
 // IncrementTokenVersion bumps the user's token_version by 1, instantly revoking all issued sessions/tokens.
 func (r *UserRepo) IncrementTokenVersion(ctx context.Context, userID string) error {
 	query := `

@@ -22,7 +22,7 @@ const (
 	defaultReadTimeout        = 120 * time.Second // Allows bulk product CSV/Excel uploads
 	defaultWriteTimeout       = 120 * time.Second // Allows long streaming report generation & bulk imports
 	defaultIdleTimeout        = 120 * time.Second
-	defaultMaxHeaderBytes     = 1 << 20          // 1 MiB
+	defaultMaxHeaderBytes     = 1 << 20 // 1 MiB
 	defaultShutdownTimeout    = 15 * time.Second
 	defaultWorkerDrainTimeout = 10 * time.Second
 )

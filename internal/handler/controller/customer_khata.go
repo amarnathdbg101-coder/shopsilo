@@ -300,5 +300,3 @@ func (c *CustomerKhataController) SetPromiseToPay(w http.ResponseWriter, r *http
 
 	reuse.Success(w, "Repayment promise target updated successfully", nil)
 }
-
-

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/skip2/go-qrcode"
 	"github.com/signintech/gopdf"
+	"github.com/skip2/go-qrcode"
 	"shopMe/internal/handler/model"
 )
 
@@ -116,7 +116,7 @@ func GenerateNativeKhataStatementPDF(customer *model.CustomerKhata, transactions
 
 	// Card 1: Total Udhar Given (Debit)
 	x1 := contentLeft
-	pdf.SetFillColor(254, 242, 242) // #fef2f2 light red
+	pdf.SetFillColor(254, 242, 242)   // #fef2f2 light red
 	pdf.SetStrokeColor(254, 202, 202) // #fecaca
 	pdf.SetLineWidth(0.6)
 	pdf.RectFromUpperLeftWithStyle(x1, curY, cardW, cardH, "FD")
@@ -131,7 +131,7 @@ func GenerateNativeKhataStatementPDF(customer *model.CustomerKhata, transactions
 
 	// Card 2: Total Jama Repaid (Credit)
 	x2 := x1 + cardW + cardGap
-	pdf.SetFillColor(240, 253, 244) // #f0fdf4 light green
+	pdf.SetFillColor(240, 253, 244)   // #f0fdf4 light green
 	pdf.SetStrokeColor(187, 247, 208) // #bbf7d0
 	pdf.RectFromUpperLeftWithStyle(x2, curY, cardW, cardH, "FD")
 

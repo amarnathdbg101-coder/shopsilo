@@ -101,4 +101,3 @@ func TestProductServiceFindNearbyProducts(t *testing.T) {
 		}
 	}
 }
-

@@ -12,7 +12,7 @@ import (
 
 var (
 	errNilTransaction = errors.New("cannot enqueue outbox event on nil transaction")
-	errEmptyEventType  = errors.New("outbox event type must not be empty")
+	errEmptyEventType = errors.New("outbox event type must not be empty")
 )
 
 // EnqueueOutboxEventTx writes an event to outbox_events table within a database transaction (Transactional Outbox Pattern).

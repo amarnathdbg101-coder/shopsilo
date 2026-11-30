@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	ErrReportNotFound = errors.New("report not found")
+	ErrReportNotFound      = errors.New("report not found")
 	ErrEntityAlreadyBanned = errors.New("entity is already banned")
 )
 

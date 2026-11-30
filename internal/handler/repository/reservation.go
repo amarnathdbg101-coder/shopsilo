@@ -334,7 +334,7 @@ func (r *ReservationRepo) FindByUserID(ctx context.Context, userID string, filte
 		res.ProductImages = res.Product.Images
 		if len(res.Product.Images) > 0 {
 			res.ProductImage = res.Product.Images[0]
-			}
+		}
 		res.TotalAmount = res.Product.Price * float64(res.Quantity)
 
 		if res.Status == "active" {

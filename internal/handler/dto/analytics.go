@@ -2,10 +2,10 @@
 package dto
 
 type MonthlyProfitResponse struct {
-	Month               string  `json:"month"`
-	Year                int     `json:"year"`
-	TotalCompletedSales int     `json:"total_completed_sales"`
-	TotalItemsSold      int     `json:"total_items_sold"`
+	Month               string             `json:"month"`
+	Year                int                `json:"year"`
+	TotalCompletedSales int                `json:"total_completed_sales"`
+	TotalItemsSold      int                `json:"total_items_sold"`
 	TotalRevenue        float64            `json:"total_revenue"`
 	TotalCost           float64            `json:"total_cost"`
 	GrossProfit         float64            `json:"gross_profit"`
@@ -31,7 +31,7 @@ type ProductPerformanceItem struct {
 }
 
 type ProductMatrixResponse struct {
-	BestProfitable []*ProductPerformanceItem `json:"best_profitable"`
+	BestProfitable  []*ProductPerformanceItem `json:"best_profitable"`
 	WorstProfitable []*ProductPerformanceItem `json:"worst_profitable"`
 	OldDeadStock    []*ProductPerformanceItem `json:"old_dead_stock"`
 	NewArrivals     []*ProductPerformanceItem `json:"new_arrivals"`
@@ -105,28 +105,28 @@ type PeakDayBucket struct {
 
 // ShopIntelligenceResponse is the unified industrial-grade analytics & CA intelligence payload.
 type ShopIntelligenceResponse struct {
-	FromDate            string                `json:"from_date"`
-	ToDate              string                `json:"to_date"`
-	PeriodDays          int                   `json:"period_days"`
-	TotalBills          int                   `json:"total_bills"`
-	TotalRevenue        float64               `json:"total_revenue"`
-	TotalCost           float64               `json:"total_cost"`
-	GrossProfit         float64               `json:"gross_profit"`
-	TotalExpenses       float64               `json:"total_expenses"`
-	NetPocketProfit     float64               `json:"net_pocket_profit"`
-	AverageMarginPct    float64               `json:"average_margin_pct"`
-	AverageBillValue    float64               `json:"average_bill_value"`
-	PrevPeriodRevenue   float64               `json:"prev_period_revenue"`
-	RevenueGrowthPct    float64               `json:"revenue_growth_pct"`
-	Tender              TenderReconciliation  `json:"tender"`
-	StockValuation      StockValuationMetrics `json:"stock_valuation"`
-	DeadCapitalTotal    float64               `json:"dead_capital_total"`
-	DeadCapitalItems    []*ABCXYZItem         `json:"dead_capital_items"`
-	TopABCItems         []*ABCXYZItem         `json:"top_abc_items"`
-	ABCSummary          map[string]int        `json:"abc_summary"`
-	BasketPairs         []*BasketPairItem     `json:"basket_pairs"`
-	PeakHours           []*PeakHourBucket     `json:"peak_hours"`
-	PeakDays            []*PeakDayBucket      `json:"peak_days"`
+	FromDate          string                `json:"from_date"`
+	ToDate            string                `json:"to_date"`
+	PeriodDays        int                   `json:"period_days"`
+	TotalBills        int                   `json:"total_bills"`
+	TotalRevenue      float64               `json:"total_revenue"`
+	TotalCost         float64               `json:"total_cost"`
+	GrossProfit       float64               `json:"gross_profit"`
+	TotalExpenses     float64               `json:"total_expenses"`
+	NetPocketProfit   float64               `json:"net_pocket_profit"`
+	AverageMarginPct  float64               `json:"average_margin_pct"`
+	AverageBillValue  float64               `json:"average_bill_value"`
+	PrevPeriodRevenue float64               `json:"prev_period_revenue"`
+	RevenueGrowthPct  float64               `json:"revenue_growth_pct"`
+	Tender            TenderReconciliation  `json:"tender"`
+	StockValuation    StockValuationMetrics `json:"stock_valuation"`
+	DeadCapitalTotal  float64               `json:"dead_capital_total"`
+	DeadCapitalItems  []*ABCXYZItem         `json:"dead_capital_items"`
+	TopABCItems       []*ABCXYZItem         `json:"top_abc_items"`
+	ABCSummary        map[string]int        `json:"abc_summary"`
+	BasketPairs       []*BasketPairItem     `json:"basket_pairs"`
+	PeakHours         []*PeakHourBucket     `json:"peak_hours"`
+	PeakDays          []*PeakDayBucket      `json:"peak_days"`
 }
 
 // PulseDayPoint represents one pre-bucketed day in the 7-day trend chart.
@@ -238,15 +238,15 @@ type SeasonalHint struct {
 
 // SmartComboSuggestion pairs a fast-moving anchor product with a slow/cash-trap item to liquidate blocked capital.
 type SmartComboSuggestion struct {
-	AnchorProductID   string  `json:"anchor_product_id"`
-	AnchorName        string  `json:"anchor_name"`
-	SlowProductID     string  `json:"slow_product_id"`
-	SlowName          string  `json:"slow_name"`
-	RegularTotal      float64 `json:"regular_total"`
-	BundlePrice       float64 `json:"bundle_price"`
-	CustomerSavings   float64 `json:"customer_savings"`
-	CapitalToUnlock   float64 `json:"capital_to_unlock"`
-	Pitch             string  `json:"pitch"`
+	AnchorProductID string  `json:"anchor_product_id"`
+	AnchorName      string  `json:"anchor_name"`
+	SlowProductID   string  `json:"slow_product_id"`
+	SlowName        string  `json:"slow_name"`
+	RegularTotal    float64 `json:"regular_total"`
+	BundlePrice     float64 `json:"bundle_price"`
+	CustomerSavings float64 `json:"customer_savings"`
+	CapitalToUnlock float64 `json:"capital_to_unlock"`
+	Pitch           string  `json:"pitch"`
 }
 
 // ShrinkageAlert flags unusual bill cancellations or manual counter discounts for owner review.

@@ -127,4 +127,3 @@ func (c *DamageClaimController) GetDistributorStatement(w http.ResponseWriter, r
 
 	reuse.Success(w, "Distributor damage statement retrieved", res)
 }
-

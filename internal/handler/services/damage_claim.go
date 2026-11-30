@@ -161,4 +161,3 @@ func (s *DamageClaimService) GetDistributorStatement(ctx context.Context, shopOw
 
 	return resp, nil
 }
-

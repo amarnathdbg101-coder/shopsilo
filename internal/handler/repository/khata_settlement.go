@@ -1,4 +1,4 @@
-﻿// Package repository handles database queries.
+// Package repository handles database queries.
 package repository
 
 import (
@@ -548,7 +548,6 @@ func (r *KhataRepo) SetPromiseToPay(ctx context.Context, khataID string, promise
 	return nil
 }
 
-
 // UpdateTransaction safely edits a credit or payment entry with atomic balance recalculation & audit logging.
 // recalculateLedgerBalances replays all active confirmed transactions for a khata in chronological order
 // and updates balance_after on any stale rows as well as customer_khata.current_balance and oldest_unpaid_at.
@@ -745,10 +744,18 @@ func (r *KhataRepo) UpdateTransaction(ctx context.Context, shopID, khataID, txID
 	if err != nil {
 		return nil, fmt.Errorf("failed to update transaction entry: %w", err)
 	}
-	if delBy != "" { updatedTx.DeletedBy = &delBy }
-	if delReas != "" { updatedTx.DeleteReason = &delReas }
-	if modByStr != "" { updatedTx.ModifiedBy = &modByStr }
-	if edReas != "" { updatedTx.EditReason = &edReas }
+	if delBy != "" {
+		updatedTx.DeletedBy = &delBy
+	}
+	if delReas != "" {
+		updatedTx.DeleteReason = &delReas
+	}
+	if modByStr != "" {
+		updatedTx.ModifiedBy = &modByStr
+	}
+	if edReas != "" {
+		updatedTx.EditReason = &edReas
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction update: %w", err)
@@ -838,10 +845,18 @@ func (r *KhataRepo) DeleteTransaction(ctx context.Context, shopID, khataID, txID
 	if err != nil {
 		return nil, fmt.Errorf("failed to soft-delete transaction: %w", err)
 	}
-	if delBy != "" { deletedTx.DeletedBy = &delBy }
-	if delReas != "" { deletedTx.DeleteReason = &delReas }
-	if modByStr != "" { deletedTx.ModifiedBy = &modByStr }
-	if edReas != "" { deletedTx.EditReason = &edReas }
+	if delBy != "" {
+		deletedTx.DeletedBy = &delBy
+	}
+	if delReas != "" {
+		deletedTx.DeleteReason = &delReas
+	}
+	if modByStr != "" {
+		deletedTx.ModifiedBy = &modByStr
+	}
+	if edReas != "" {
+		deletedTx.EditReason = &edReas
+	}
 
 	// 4. Recalculate running balance_after across all remaining active entries + customer_khata.current_balance
 	if _, err := r.recalculateLedgerBalances(ctx, tx, khataID); err != nil {

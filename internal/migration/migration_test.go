@@ -95,4 +95,3 @@ func TestPostGISMigrationAndSchema(t *testing.T) {
 	}
 	t.Logf("ST_DWithin returned %d shops within 15km of (26.1512, 85.9664)", count)
 }
-

@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	ErrCategoryNotFound = errors.New("category not found")
+	ErrCategoryNotFound  = errors.New("category not found")
 	ErrCategorySlugTaken = errors.New("category slug already in use")
 )
 
@@ -248,4 +248,3 @@ func (s *CategoryService) DeleteShopCategory(ctx context.Context, userID, catego
 	})
 	return nil
 }
-

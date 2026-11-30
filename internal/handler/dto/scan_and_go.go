@@ -51,4 +51,3 @@ type ScanSessionResponse struct {
 	ConvertedBillID *string                `json:"converted_bill_id,omitempty"`
 	Items           []*model.ScanAndGoItem `json:"items"`
 }
-

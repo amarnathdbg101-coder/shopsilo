@@ -15,9 +15,9 @@ type ResolveReportRequest struct {
 
 type BanShopRequest struct {
 	Reason          string `json:"reason" validate:"required,min=3,max=500"`
-	BlacklistIP      bool   `json:"blacklist_ip"`
-	BlacklistDevice  bool   `json:"blacklist_device"`
-	BlacklistImages  bool   `json:"blacklist_images"`
+	BlacklistIP     bool   `json:"blacklist_ip"`
+	BlacklistDevice bool   `json:"blacklist_device"`
+	BlacklistImages bool   `json:"blacklist_images"`
 }
 
 type AddBannedEntityRequest struct {
@@ -44,4 +44,3 @@ type AdminStatsResponse struct {
 	TotalProducts   int `json:"total_products"`
 	TotalCategories int `json:"total_categories"`
 }
-

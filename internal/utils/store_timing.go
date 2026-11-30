@@ -19,7 +19,7 @@ const (
 // LiveTimingInfo encapsulates real-time store availability, customer-facing banners, and countdowns.
 type LiveTimingInfo struct {
 	Status         ShopLiveStatus `json:"status"`           // OPEN, CLOSING_SOON, CLOSED, WEEKLY_OFF
-	IsOpenNow      bool           `json:"is_open_now"`       // True if customer can shop right now
+	IsOpenNow      bool           `json:"is_open_now"`      // True if customer can shop right now
 	StatusMessage  string         `json:"status_message"`   // Customer banner: "Open now • Closes at 9:00 PM"
 	NextChangeAt   string         `json:"next_change_at"`   // "Closes in 22 mins" or "Opens tomorrow at 9:00 AM"
 	MinutesToClose int            `json:"minutes_to_close"` // Remaining open minutes (when OPEN or CLOSING_SOON)

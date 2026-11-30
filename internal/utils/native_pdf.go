@@ -135,7 +135,7 @@ func GenerateNativeBillPDF(bill *model.POSBill, opts NativePDFOptions) ([]byte, 
 
 	// Executive Color Palette matching ShopSilo Design System
 	cTopBanner := []uint8{15, 23, 42}    // #0f172a (Dark Navy Executive Bar)
-	cHeaderSub := []uint8{148, 163, 184}  // #94a3b8 (Slate Muted)
+	cHeaderSub := []uint8{148, 163, 184} // #94a3b8 (Slate Muted)
 	cDark := []uint8{15, 23, 42}         // #0f172a (Primary text)
 	cMuted := []uint8{71, 85, 105}       // #475569 (Secondary text)
 	cTblHeader := []uint8{49, 46, 129}   // #312e81 (Deep Indigo Table Header)

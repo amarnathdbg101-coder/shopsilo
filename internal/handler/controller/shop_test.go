@@ -40,8 +40,8 @@ func TestShopControllerValidation(t *testing.T) {
 		ctx := context.WithValue(context.Background(), middleware.ContextKeyUser, claims)
 
 		invalidBody, _ := json.Marshal(dto.CreateShopRequest{
-			Name:     "A", // min 2
-			Category: "",  // required
+			Name:     "A",  // min 2
+			Category: "",   // required
 			Address:  "12", // min 5
 		})
 

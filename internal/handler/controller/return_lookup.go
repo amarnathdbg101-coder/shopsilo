@@ -48,4 +48,3 @@ func (c *ReturnLookupController) LookupReturn(w http.ResponseWriter, r *http.Req
 
 	reuse.Success(w, "Past purchases found for return verification", res)
 }
-

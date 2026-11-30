@@ -52,12 +52,12 @@ func init() {
 // ---------------------------------------------------------------------------
 
 var (
-	ErrNilStruct            = errors.New("cannot validate nil target")
-	ErrPartialGeoCoords     = errors.New("both latitude (lat) and longitude (lng) must be provided together")
-	ErrInvalidLatitude      = errors.New("invalid latitude: must be a valid decimal number")
-	ErrLatitudeOutOfRange   = errors.New("latitude out of range: must be between -90.0 and +90.0 degrees")
-	ErrInvalidLongitude     = errors.New("invalid longitude: must be a valid decimal number")
-	ErrLongitudeOutOfRange  = errors.New("longitude out of range: must be between -180.0 and +180.0 degrees")
+	ErrNilStruct           = errors.New("cannot validate nil target")
+	ErrPartialGeoCoords    = errors.New("both latitude (lat) and longitude (lng) must be provided together")
+	ErrInvalidLatitude     = errors.New("invalid latitude: must be a valid decimal number")
+	ErrLatitudeOutOfRange  = errors.New("latitude out of range: must be between -90.0 and +90.0 degrees")
+	ErrInvalidLongitude    = errors.New("invalid longitude: must be a valid decimal number")
+	ErrLongitudeOutOfRange = errors.New("longitude out of range: must be between -180.0 and +180.0 degrees")
 )
 
 // ---------------------------------------------------------------------------

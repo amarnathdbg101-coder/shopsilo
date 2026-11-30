@@ -63,4 +63,3 @@ func TestEnrichShop(t *testing.T) {
 	}
 	t.Logf("Generated WhatsApp URL: %s", shop.WhatsAppURL)
 }
-

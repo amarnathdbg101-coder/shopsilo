@@ -23,9 +23,9 @@ var (
 	stopJailPurge chan struct{}
 
 	// Pre-compiled WAF regular expressions for 0ms CPU overhead
-	sqliRegex = regexp.MustCompile(`(?i)(union\s+(all\s+)?select|select\s+[\w\*\s,]+\s+from|insert\s+into|delete\s+from|drop\s+(table|database)|alter\s+table|;\s*--|--\s*$|/\*.*\*/|or\s+['"\d\w]+=['"\d\w]+|benchmark\s*\(|sleep\s*\()`)
+	sqliRegex      = regexp.MustCompile(`(?i)(union\s+(all\s+)?select|select\s+[\w\*\s,]+\s+from|insert\s+into|delete\s+from|drop\s+(table|database)|alter\s+table|;\s*--|--\s*$|/\*.*\*/|or\s+['"\d\w]+=['"\d\w]+|benchmark\s*\(|sleep\s*\()`)
 	traversalRegex = regexp.MustCompile(`(?i)(\.\.[/\\]\.\.[/\\]|/etc/passwd|/proc/self|windows[/\\]system32)`)
-	xssRegex = regexp.MustCompile(`(?i)(<script|javascript:|onerror\s*=|onload\s*=|document\.cookie|<iframe|<svg)`)
+	xssRegex       = regexp.MustCompile(`(?i)(<script|javascript:|onerror\s*=|onload\s*=|document\.cookie|<iframe|<svg)`)
 )
 
 func init() {

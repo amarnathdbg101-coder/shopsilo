@@ -114,4 +114,3 @@ func TestResolveImportColumnMap_StreamingRow(t *testing.T) {
 		t.Errorf("expected nil for empty row, got %+v", itemEmpty)
 	}
 }
-

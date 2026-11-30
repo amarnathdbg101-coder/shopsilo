@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"math"
-	"strings"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
+	"strings"
 )
 
 // validateProcurementPrices ensures estimated and actual prices are finite and non-negative.

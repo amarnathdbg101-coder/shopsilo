@@ -1,4 +1,4 @@
-﻿// Package repository handle db query.
+// Package repository handle db query.
 package repository
 
 import (
@@ -118,7 +118,9 @@ func (r *ProductRepo) GetMonthlyProfitAnalytics(ctx context.Context, shopID stri
 		WITH pos_sales AS (
 			SELECT
 				COUNT(b.id) AS sales_count,
-				COALESCE(SUM(b.total_amount), 0.0) AS revenue,
+				-- BUG-FIX: Was using total_amount directly — refunded bills were overstating revenue.
+				-- Now subtract refunded_amount so partial/full returns correctly reduce monthly revenue.
+				COALESCE(SUM(GREATEST(b.total_amount - COALESCE(b.refunded_amount, 0), 0)), 0.0) AS revenue,
 				COALESCE(SUM(b.total_cost), 0.0) AS cost,
 				COALESCE(SUM(items.qty), 0) AS items_count
 			FROM pos_bills b
@@ -843,20 +845,23 @@ func (r *ProductRepo) GetDukaanPulseMetrics(ctx context.Context, shopID string, 
 	refDate := now.Format("2006-01-02")
 
 	// 1. Headline sales rollup (Today, Yesterday, Current Month, Previous Month)
+	// BUG-FIX: Use (created_at AT TIME ZONE 'Asia/Kolkata')::date so IST midnight boundary is respected.
+	// Previously created_at::date compared UTC date — bills from 00:00–05:30 IST were missed in "today".
+	// Month boundaries also converted to IST so month rollup matches what user sees on their device.
 	headlineQuery := `
 		SELECT
-			COALESCE(SUM(CASE WHEN created_at::date = $2::date THEN total_amount ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN created_at::date = $2::date THEN total_amount - total_cost ELSE 0 END), 0),
-			COUNT(CASE WHEN created_at::date = $2::date THEN 1 END),
-			COALESCE(SUM(CASE WHEN created_at::date = ($2::date - INTERVAL '1 day')::date THEN total_amount ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN created_at >= date_trunc('month', $2::date) THEN total_amount ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN created_at >= date_trunc('month', $2::date) THEN total_amount - total_cost ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN created_at >= date_trunc('month', $2::date) - INTERVAL '1 month'
-			                   AND created_at < date_trunc('month', $2::date) THEN total_amount ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date THEN total_amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date THEN total_amount - total_cost ELSE 0 END), 0),
+			COUNT(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date THEN 1 END),
+			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = ($2::date - INTERVAL '1 day')::date THEN total_amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' THEN total_amount ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' THEN total_amount - total_cost ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata') >= (date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month') AT TIME ZONE 'Asia/Kolkata'
+			                   AND (created_at AT TIME ZONE 'Asia/Kolkata') < date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' THEN total_amount ELSE 0 END), 0)
 		FROM pos_bills
 		WHERE shop_id = $1
 		  AND COALESCE(status, '') <> 'cancelled'
-		  AND created_at >= date_trunc('month', $2::date) - INTERVAL '1 month'
+		  AND created_at >= (date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month') AT TIME ZONE 'Asia/Kolkata'
 	`
 	headline := &dto.PulseHeadline{}
 	if err := r.db.QueryRow(ctx, headlineQuery, shopID, refDate).Scan(

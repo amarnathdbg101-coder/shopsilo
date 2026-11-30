@@ -1024,4 +1024,3 @@ func (r *ShopRepo) GetShopDailyDigest(ctx context.Context, shopID string) (*mode
 
 	return digest, nil
 }
-

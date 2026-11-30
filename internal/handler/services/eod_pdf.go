@@ -188,25 +188,25 @@ func RenderEODReportPDF(
 	_ = utils.DrawShopSiloLogo(&pdf, 20, 10, 32)
 
 	// Store Name in Banner
-	writeCell(0, 10, pageW, 20, strings.ToUpper(storeName), "noto-bold", 16, []uint8{255, 255, 255}, gopdf.Center | gopdf.Middle)
+	writeCell(0, 10, pageW, 20, strings.ToUpper(storeName), "noto-bold", 16, []uint8{255, 255, 255}, gopdf.Center|gopdf.Middle)
 
 	// Subtitle in Banner
-	writeCell(0, 32, pageW, 14, strings.ToUpper(storeName)+" - TODAY SALES & P&L REPORT", "noto-bold", 8.5, cHeaderSub, gopdf.Center | gopdf.Middle)
+	writeCell(0, 32, pageW, 14, strings.ToUpper(storeName)+" - TODAY SALES & P&L REPORT", "noto-bold", 8.5, cHeaderSub, gopdf.Center|gopdf.Middle)
 
 	// 2. STORE CONTACT & DATE SUB-HEADER
 	curY := bannerH + 12.0
 
 	if strings.TrimSpace(shopAddress) != "" {
-		writeCell(0, curY, pageW, 13, strings.TrimSpace(shopAddress), "noto-reg", 8.5, cMuted, gopdf.Center | gopdf.Middle)
+		writeCell(0, curY, pageW, 13, strings.TrimSpace(shopAddress), "noto-reg", 8.5, cMuted, gopdf.Center|gopdf.Middle)
 		curY += 13.0
 	}
 	if strings.TrimSpace(shopPhone) != "" {
 		phoneStr := "Phone / WhatsApp: " + strings.TrimSpace(shopPhone)
-		writeCell(0, curY, pageW, 13, phoneStr, "noto-reg", 8.5, cMuted, gopdf.Center | gopdf.Middle)
+		writeCell(0, curY, pageW, 13, phoneStr, "noto-reg", 8.5, cMuted, gopdf.Center|gopdf.Middle)
 		curY += 13.0
 	}
 	dateStr := fmt.Sprintf("Report Window: %s  |  Date Generated: %s", formattedDate, utils.IndianNow().Format("02-Jan-2006 15:04"))
-	writeCell(0, curY, pageW, 13, dateStr, "noto-reg", 8.5, cMuted, gopdf.Center | gopdf.Middle)
+	writeCell(0, curY, pageW, 13, dateStr, "noto-reg", 8.5, cMuted, gopdf.Center|gopdf.Middle)
 	curY += 16.0
 
 	// 3. ROUNDED SUMMARY CALLOUT PILLS (Mandi Style)
@@ -217,7 +217,7 @@ func RenderEODReportPDF(
 	pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, pillH, "FD")
 
 	pillText := fmt.Sprintf("TOTAL GROSS SALES: Rs. %.2f   •   %d UNITS SOLD   •   %d BILLS", totalSales, totalUnits, summary.TotalBillsCount)
-	writeCell(contentLeft, curY, contentWidth, pillH, pillText, "noto-bold", 9.5, cBlueAccent, gopdf.Center | gopdf.Middle)
+	writeCell(contentLeft, curY, contentWidth, pillH, pillText, "noto-bold", 9.5, cBlueAccent, gopdf.Center|gopdf.Middle)
 	curY += pillH + 6.0
 
 	// Tender Breakdown Pill
@@ -227,7 +227,7 @@ func RenderEODReportPDF(
 	pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, breakdownH, "FD")
 
 	breakdownText := fmt.Sprintf("PAYMENT BREAKDOWN:  Cash: Rs. %.2f  |  UPI: Rs. %.2f  |  Khata / Udhar: Rs. %.2f", summary.CashSales, summary.UPISales, summary.CreditGiven)
-	writeCell(contentLeft, curY, contentWidth, breakdownH, breakdownText, "noto-reg", 8.5, cDark, gopdf.Center | gopdf.Middle)
+	writeCell(contentLeft, curY, contentWidth, breakdownH, breakdownText, "noto-reg", 8.5, cDark, gopdf.Center|gopdf.Middle)
 	curY += breakdownH + 12.0
 
 	// 4. DATA TABLE HEADER & COLUMNS (Mandi Style Table)
@@ -243,12 +243,12 @@ func RenderEODReportPDF(
 		pdf.SetFillColor(cTblHeader[0], cTblHeader[1], cTblHeader[2])
 		pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, tblH, "F")
 
-		writeCell(contentLeft, curY, w1, tblH, "#", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Center | gopdf.Middle)
-		writeCell(contentLeft+w1+4, curY, w2-4, tblH, "Item Description & SKU", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Left | gopdf.Middle)
-		writeCell(contentLeft+w1+w2, curY, w3, tblH, "Qty", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Center | gopdf.Middle)
-		writeCell(contentLeft+w1+w2+w3, curY, w4-4, tblH, "Rate (Rs.)", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Right | gopdf.Middle)
-		writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, tblH, "Total (Rs.)", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Right | gopdf.Middle)
-		writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, tblH, "Pay / Time", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Center | gopdf.Middle)
+		writeCell(contentLeft, curY, w1, tblH, "#", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Center|gopdf.Middle)
+		writeCell(contentLeft+w1+4, curY, w2-4, tblH, "Item Description & SKU", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Left|gopdf.Middle)
+		writeCell(contentLeft+w1+w2, curY, w3, tblH, "Qty", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Center|gopdf.Middle)
+		writeCell(contentLeft+w1+w2+w3, curY, w4-4, tblH, "Rate (Rs.)", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Right|gopdf.Middle)
+		writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, tblH, "Total (Rs.)", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Right|gopdf.Middle)
+		writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, tblH, "Pay / Time", "noto-bold", 8.5, []uint8{255, 255, 255}, gopdf.Center|gopdf.Middle)
 
 		curY += tblH
 	}
@@ -265,7 +265,7 @@ func RenderEODReportPDF(
 		pdf.SetLineWidth(0.4)
 		pdf.Line(contentLeft, curY+emptyH, contentRight, curY+emptyH)
 
-		writeCell(contentLeft+10, curY, contentWidth-20, emptyH, "No individual counter bill items recorded for this reporting period.", "noto-reg", 8.5, cMuted, gopdf.Left | gopdf.Middle)
+		writeCell(contentLeft+10, curY, contentWidth-20, emptyH, "No individual counter bill items recorded for this reporting period.", "noto-reg", 8.5, cMuted, gopdf.Left|gopdf.Middle)
 		curY += emptyH + 10.0
 	} else {
 		rowH := 20.0
@@ -287,7 +287,7 @@ func RenderEODReportPDF(
 			pdf.Line(contentLeft, curY+rowH, contentRight, curY+rowH)
 
 			// #
-			writeCell(contentLeft, curY, w1, rowH, fmt.Sprintf("%d", i+1), "noto-reg", 8, cMuted, gopdf.Center | gopdf.Middle)
+			writeCell(contentLeft, curY, w1, rowH, fmt.Sprintf("%d", i+1), "noto-reg", 8, cMuted, gopdf.Center|gopdf.Middle)
 
 			// Item Description & SKU
 			cleanName := strings.TrimSpace(item.ProductName)
@@ -299,16 +299,16 @@ func RenderEODReportPDF(
 				displayName += " (" + strings.TrimSpace(item.ProductSKU) + ")"
 			}
 			displayName = utils.TruncateRunes(displayName, 34)
-			writeCell(contentLeft+w1+4, curY, w2-6, rowH, displayName, "noto-bold", 8.5, cDark, gopdf.Left | gopdf.Middle)
+			writeCell(contentLeft+w1+4, curY, w2-6, rowH, displayName, "noto-bold", 8.5, cDark, gopdf.Left|gopdf.Middle)
 
 			// Qty
-			writeCell(contentLeft+w1+w2, curY, w3, rowH, fmt.Sprintf("%d", item.Quantity), "noto-bold", 8.5, cBlueAccent, gopdf.Center | gopdf.Middle)
+			writeCell(contentLeft+w1+w2, curY, w3, rowH, fmt.Sprintf("%d", item.Quantity), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
 
 			// Rate
-			writeCell(contentLeft+w1+w2+w3, curY, w4-4, rowH, fmt.Sprintf("%.2f", item.UnitPrice), "noto-reg", 8.5, cDark, gopdf.Right | gopdf.Middle)
+			writeCell(contentLeft+w1+w2+w3, curY, w4-4, rowH, fmt.Sprintf("%.2f", item.UnitPrice), "noto-reg", 8.5, cDark, gopdf.Right|gopdf.Middle)
 
 			// Total
-			writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, rowH, fmt.Sprintf("%.2f", item.TotalPrice), "noto-bold", 8.5, cDark, gopdf.Right | gopdf.Middle)
+			writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, rowH, fmt.Sprintf("%.2f", item.TotalPrice), "noto-bold", 8.5, cDark, gopdf.Right|gopdf.Middle)
 
 			// Pay / Time
 			payMode := strings.ToUpper(strings.TrimSpace(item.PaymentMode))
@@ -317,7 +317,7 @@ func RenderEODReportPDF(
 			}
 			timeStr := strings.TrimSpace(item.SoldAt)
 			payDisplay := fmt.Sprintf("%s %s", payMode, timeStr)
-			writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, rowH, payDisplay, "noto-reg", 8, cMuted, gopdf.Center | gopdf.Middle)
+			writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, rowH, payDisplay, "noto-reg", 8, cMuted, gopdf.Center|gopdf.Middle)
 
 			curY += rowH
 		}
@@ -330,10 +330,10 @@ func RenderEODReportPDF(
 		pdf.SetStrokeColor(cBorder[0], cBorder[1], cBorder[2])
 		pdf.Line(contentLeft, curY+totalRowH, contentRight, curY+totalRowH)
 
-		writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "TOTAL SUMMARY", "noto-bold", 8.5, cDark, gopdf.Left | gopdf.Middle)
-		writeCell(contentLeft+w1+w2, curY, w3, totalRowH, fmt.Sprintf("%d", totalUnits), "noto-bold", 8.5, cBlueAccent, gopdf.Center | gopdf.Middle)
-		writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, totalRowH, fmt.Sprintf("%.2f", totalSales), "noto-bold", 9, cBlueAccent, gopdf.Right | gopdf.Middle)
-		writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, totalRowH, fmt.Sprintf("%d Items", len(summary.SoldItems)), "noto-bold", 8, cDark, gopdf.Center | gopdf.Middle)
+		writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "TOTAL SUMMARY", "noto-bold", 8.5, cDark, gopdf.Left|gopdf.Middle)
+		writeCell(contentLeft+w1+w2, curY, w3, totalRowH, fmt.Sprintf("%d", totalUnits), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
+		writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, totalRowH, fmt.Sprintf("%.2f", totalSales), "noto-bold", 9, cBlueAccent, gopdf.Right|gopdf.Middle)
+		writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, totalRowH, fmt.Sprintf("%d Items", len(summary.SoldItems)), "noto-bold", 8, cDark, gopdf.Center|gopdf.Middle)
 
 		curY += totalRowH + 12.0
 	}
@@ -345,7 +345,7 @@ func RenderEODReportPDF(
 	pdf.Line(contentLeft, footerY, contentRight, footerY)
 
 	footerMsg := "Notes: Verified point-of-sale transaction journal. Generated automatically by ShopSilo Retail OS."
-	writeCell(contentLeft, footerY+8, contentWidth, 12, footerMsg, "noto-reg", 7.8, cMuted, gopdf.Center | gopdf.Middle)
+	writeCell(contentLeft, footerY+8, contentWidth, 12, footerMsg, "noto-reg", 7.8, cMuted, gopdf.Center|gopdf.Middle)
 
 	return pdf.GetBytesPdfReturnErr()
 }

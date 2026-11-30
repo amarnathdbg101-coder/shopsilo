@@ -120,6 +120,3 @@ type AdminUpdateUserStatusRequest struct {
 	IsActive *bool   `json:"is_active,omitempty"`
 	Role     *string `json:"role,omitempty" validate:"omitempty,oneof=customer merchant admin"`
 }
-
-
-

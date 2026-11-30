@@ -14,9 +14,9 @@ type CreateExpenseRequest struct {
 
 // ExpenseListResponse represents expenses with summary totals.
 type ExpenseListResponse struct {
-	Expenses      []model.ShopExpense        `json:"expenses"`
-	TotalAmount   float64                    `json:"total_amount"`
-	CategoryTotal map[string]float64         `json:"category_total"`
-	Month         int                        `json:"month"`
-	Year          int                        `json:"year"`
+	Expenses      []model.ShopExpense `json:"expenses"`
+	TotalAmount   float64             `json:"total_amount"`
+	CategoryTotal map[string]float64  `json:"category_total"`
+	Month         int                 `json:"month"`
+	Year          int                 `json:"year"`
 }

@@ -1,4 +1,4 @@
-﻿// Package repository handles database queries.
+// Package repository handles database queries.
 package repository
 
 import (

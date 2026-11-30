@@ -250,4 +250,3 @@ func (c *CategoryController) DeleteShopCategory(w http.ResponseWriter, r *http.R
 
 	reuse.Success(w, "Custom category deleted successfully", nil)
 }
-

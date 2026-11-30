@@ -130,4 +130,3 @@ func (c *MicroPlanController) ListPlans(w http.ResponseWriter, r *http.Request) 
 
 	reuse.Success(w, "Micro repayment plans retrieved", res)
 }
-

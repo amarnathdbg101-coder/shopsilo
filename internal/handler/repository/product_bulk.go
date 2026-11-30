@@ -1,4 +1,4 @@
-﻿// Package repository handle db query.
+// Package repository handle db query.
 package repository
 
 import (
@@ -538,4 +538,3 @@ func isDigitsOnly(s string) bool {
 	}
 	return true
 }
-

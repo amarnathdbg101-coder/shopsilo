@@ -32,9 +32,9 @@ func GenerateNativeWholesaleReorderPDF(shop *model.Shop, items []*dto.LowStockPr
 	cTblHeader := pal.TblHeader
 	cAltRow := pal.AltRow
 	cBorder := pal.Border
-	cCardBg := []uint8{241, 245, 249}   // #f1f5f9 (Pill background)
+	cCardBg := []uint8{241, 245, 249}     // #f1f5f9 (Pill background)
 	cCardBorder := []uint8{203, 213, 225} // #cbd5e1 (Pill border)
-	cBlueAccent := []uint8{30, 58, 138} // #1e3a8a (Pill text)
+	cBlueAccent := []uint8{30, 58, 138}   // #1e3a8a (Pill text)
 	cRed := pal.Red
 
 	meta := extractShopPDFMeta(shop, "ShopSilo Partner Store")
@@ -237,9 +237,9 @@ func GenerateNativeCustomProcurementPDF(shop *model.Shop, title string, items []
 	cTblHeader := pal.TblHeader
 	cAltRow := pal.AltRow
 	cBorder := pal.Border
-	cCardBg := []uint8{241, 245, 249}   // #f1f5f9 (Pill background)
+	cCardBg := []uint8{241, 245, 249}     // #f1f5f9 (Pill background)
 	cCardBorder := []uint8{203, 213, 225} // #cbd5e1 (Pill border)
-	cBlueAccent := []uint8{30, 58, 138} // #1e3a8a (Pill text)
+	cBlueAccent := []uint8{30, 58, 138}   // #1e3a8a (Pill text)
 
 	meta := extractShopPDFMeta(shop, "ShopSilo Partner Store")
 	storeName := meta.Name

@@ -43,4 +43,3 @@ type DrawerSessionsHistoryResponse struct {
 	Sessions []*model.CashDrawerSession `json:"sessions"`
 	Count    int                        `json:"count"`
 }
-

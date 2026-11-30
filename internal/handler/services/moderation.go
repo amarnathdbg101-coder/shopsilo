@@ -8,6 +8,7 @@ import (
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
 )
+
 type ModerationService struct {
 	modRepo  *repository.ModerationRepo
 	shopRepo *repository.ShopRepo

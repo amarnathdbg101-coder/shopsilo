@@ -17,11 +17,11 @@ type RecordCreditTransactionRequest struct {
 
 // RecordPaymentRequest is used when a customer pays their dues (jama).
 type RecordPaymentRequest struct {
-	CustomerName   string  `json:"customer_name,omitempty" validate:"omitempty,min=2,max=150"`
-	Amount         float64 `json:"amount" validate:"required,gt=0"`
-	PaymentMode    string  `json:"payment_mode" validate:"required,oneof=cash upi card cheque bank_transfer online other CASH UPI CARD CHEQUE BANK_TRANSFER ONLINE OTHER"`
-	Notes          string  `json:"notes,omitempty" validate:"omitempty,max=255"`
-	ClientTxID     string  `json:"client_tx_id,omitempty" validate:"omitempty,max=100"`
+	CustomerName string  `json:"customer_name,omitempty" validate:"omitempty,min=2,max=150"`
+	Amount       float64 `json:"amount" validate:"required,gt=0"`
+	PaymentMode  string  `json:"payment_mode" validate:"required,oneof=cash upi card cheque bank_transfer online other CASH UPI CARD CHEQUE BANK_TRANSFER ONLINE OTHER"`
+	Notes        string  `json:"notes,omitempty" validate:"omitempty,max=255"`
+	ClientTxID   string  `json:"client_tx_id,omitempty" validate:"omitempty,max=100"`
 }
 
 // UpdateKhataTransactionRequest is used to safely update an existing credit or payment entry.
@@ -176,7 +176,7 @@ type RequestKhataClosureResponse struct {
 	Status      string `json:"status"` // PENDING_OTP
 	Message     string `json:"message"`
 	OTP         string `json:"otp,omitempty"` // shown to the other party to share
-	RequestedBy string `json:"requested_by"` // SHOP or CUSTOMER
+	RequestedBy string `json:"requested_by"`  // SHOP or CUSTOMER
 }
 
 // VerifyKhataClosureOTPRequest is sent to finalize and close the khata.

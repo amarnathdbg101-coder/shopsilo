@@ -259,4 +259,3 @@ func TestStockTransfer_Workflow(t *testing.T) {
 		t.Error("reconciled stock item not found in showroom location inventory")
 	}
 }
-

@@ -100,4 +100,3 @@ func (r *ReturnLookupRepo) FindPastPurchases(ctx context.Context, filter dto.Ret
 	}
 	return results, nil
 }
-

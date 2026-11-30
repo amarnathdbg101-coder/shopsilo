@@ -110,4 +110,3 @@ func (c *MarginController) AutoPopulateHotkeys(w http.ResponseWriter, r *http.Re
 
 	reuse.Success(w, "Fast-grid tiles auto-populated from top selling items", res)
 }
-

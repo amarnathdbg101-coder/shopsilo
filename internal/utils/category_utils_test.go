@@ -60,4 +60,3 @@ func TestFormatCategoryTitle(t *testing.T) {
 		}
 	}
 }
-

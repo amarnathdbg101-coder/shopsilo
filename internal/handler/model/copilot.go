@@ -37,29 +37,29 @@ type ProductIntelligence struct {
 
 // CustomerPsychology stores RFM segments, bargaining tendencies, and preferences.
 type CustomerPsychology struct {
-	ID                       string    `json:"id"`
-	ShopID                   string    `json:"shop_id"`
-	CustomerPhone            string    `json:"customer_phone"`
-	CustomerName             string    `json:"customer_name"`
-	RFMSegment               string    `json:"rfm_segment"` // VIP_GOLD, LOYAL_SILVER, OCCASIONAL, BARGAINER
-	TotalLifetimeSpend       float64   `json:"total_lifetime_spend"`
-	TotalOrders              int       `json:"total_orders"`
-	AvgOrderValue            float64   `json:"avg_order_value"`
-	BargainTendencyScore     float64   `json:"bargain_tendency_score"` // 0.00 (Firm) to 1.00 (Heavy Bargainer)
-	MaxDiscountAffinity      float64   `json:"max_discount_affinity"`
-	PreferredCategories      []string  `json:"preferred_categories"`
-	PreferredFabricsOrBrands []string  `json:"preferred_fabrics_or_brands"`
+	ID                       string     `json:"id"`
+	ShopID                   string     `json:"shop_id"`
+	CustomerPhone            string     `json:"customer_phone"`
+	CustomerName             string     `json:"customer_name"`
+	RFMSegment               string     `json:"rfm_segment"` // VIP_GOLD, LOYAL_SILVER, OCCASIONAL, BARGAINER
+	TotalLifetimeSpend       float64    `json:"total_lifetime_spend"`
+	TotalOrders              int        `json:"total_orders"`
+	AvgOrderValue            float64    `json:"avg_order_value"`
+	BargainTendencyScore     float64    `json:"bargain_tendency_score"` // 0.00 (Firm) to 1.00 (Heavy Bargainer)
+	MaxDiscountAffinity      float64    `json:"max_discount_affinity"`
+	PreferredCategories      []string   `json:"preferred_categories"`
+	PreferredFabricsOrBrands []string   `json:"preferred_fabrics_or_brands"`
 	LastPurchaseDate         *time.Time `json:"last_purchase_date,omitempty"`
-	CreatedAt                time.Time `json:"created_at"`
-	UpdatedAt                time.Time `json:"updated_at"`
+	CreatedAt                time.Time  `json:"created_at"`
+	UpdatedAt                time.Time  `json:"updated_at"`
 }
 
 // DailyPrescription represents a single high-impact card in the Morning 3-Action Brief.
 type DailyPrescription struct {
 	ID                   string          `json:"id"`
 	ShopID               string          `json:"shop_id"`
-	UrgencyTier          string          `json:"urgency_tier"`          // URGENT_CASH, STOCKOUT_CRITICAL, KHATA_RECOVERY
-	Category             string          `json:"category"`              // DEAD_STOCK, REORDER, PROMO, NEGOTIATION
+	UrgencyTier          string          `json:"urgency_tier"` // URGENT_CASH, STOCKOUT_CRITICAL, KHATA_RECOVERY
+	Category             string          `json:"category"`     // DEAD_STOCK, REORDER, PROMO, NEGOTIATION
 	Headline             string          `json:"headline"`
 	Explanation          string          `json:"explanation"`
 	FinancialImpactINR   float64         `json:"financial_impact_inr"`
@@ -74,28 +74,28 @@ type DailyPrescription struct {
 
 // DeadCapitalSummary provides total blocked cash and monthly carrying cost loss.
 type DeadCapitalSummary struct {
-	TotalDeadStockItems       int                    `json:"total_dead_stock_items"`
-	TotalBlockedCapitalINR    float64                `json:"total_blocked_capital_inr"`
-	MonthlyCarryingCostLoss   float64                `json:"monthly_carrying_cost_loss"` // Interest & shelf rent loss
-	RecoverableCashINR        float64                `json:"recoverable_cash_inr"`
-	DeadStockItems            []*ProductIntelligence `json:"dead_stock_items"`
+	TotalDeadStockItems     int                    `json:"total_dead_stock_items"`
+	TotalBlockedCapitalINR  float64                `json:"total_blocked_capital_inr"`
+	MonthlyCarryingCostLoss float64                `json:"monthly_carrying_cost_loss"` // Interest & shelf rent loss
+	RecoverableCashINR      float64                `json:"recoverable_cash_inr"`
+	DeadStockItems          []*ProductIntelligence `json:"dead_stock_items"`
 }
 
 // BargainEvaluation holds the confidential decision and winning counter-offer for a cashier.
 type BargainEvaluation struct {
-	ProductID            string  `json:"product_id"`
-	ProductName          string  `json:"product_name"`
-	OriginalPrice        float64 `json:"original_price"`
-	CustomerOfferedPrice float64 `json:"customer_offered_price"`
-	CostPrice            float64 `json:"cost_price"`
-	HardFloorPrice       float64 `json:"hard_floor_price"` // Absolute minimum price allowed
-	IsAcceptable         bool    `json:"is_acceptable"`
+	ProductID             string  `json:"product_id"`
+	ProductName           string  `json:"product_name"`
+	OriginalPrice         float64 `json:"original_price"`
+	CustomerOfferedPrice  float64 `json:"customer_offered_price"`
+	CostPrice             float64 `json:"cost_price"`
+	HardFloorPrice        float64 `json:"hard_floor_price"` // Absolute minimum price allowed
+	IsAcceptable          bool    `json:"is_acceptable"`
 	SuggestedCounterOffer float64 `json:"suggested_counter_offer"`
-	NetProfitINR         float64 `json:"net_profit_inr"`
-	InventoryAgeDays     int     `json:"inventory_age_days"`
-	ABCTier              string  `json:"abc_tier"`
-	XYZTier              string  `json:"xyz_tier"`
-	CustomerRFM          string  `json:"customer_rfm"`
-	SalesScript          string  `json:"sales_script"` // Discrete script to say to customer
-	WarningMessage       string  `json:"warning_message,omitempty"`
+	NetProfitINR          float64 `json:"net_profit_inr"`
+	InventoryAgeDays      int     `json:"inventory_age_days"`
+	ABCTier               string  `json:"abc_tier"`
+	XYZTier               string  `json:"xyz_tier"`
+	CustomerRFM           string  `json:"customer_rfm"`
+	SalesScript           string  `json:"sales_script"` // Discrete script to say to customer
+	WarningMessage        string  `json:"warning_message,omitempty"`
 }

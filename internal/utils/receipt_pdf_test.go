@@ -154,4 +154,3 @@ func TestGeneratePOSReceiptPDF_SplitPayment(t *testing.T) {
 		t.Fatalf("generated receipt is not a valid PDF")
 	}
 }
-
