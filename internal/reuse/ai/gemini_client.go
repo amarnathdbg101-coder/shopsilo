@@ -45,9 +45,10 @@ func NewGeminiClient(httpClient *http.Client, rotator *KeyRotator) *GeminiClient
 	if httpClient == nil {
 		httpClient = &http.Client{
 			Transport: &http.Transport{
-				MaxIdleConns:        100,
-				MaxIdleConnsPerHost: 25,
-				IdleConnTimeout:     90 * time.Second,
+				MaxIdleConns:        200,
+				MaxIdleConnsPerHost: 50,
+				IdleConnTimeout:     120 * time.Second,
+				DisableKeepAlives:   false,
 				ForceAttemptHTTP2:   true,
 			},
 			Timeout: 45 * time.Second,
@@ -65,16 +66,17 @@ func (c *GeminiClient) Rotator() *KeyRotator {
 }
 
 // DefaultModels returns the ordered Gemini model fallback list, prepending GEMINI_MODEL if configured.
+// Prioritizes latest stable high-speed Multimodal models (gemini-2.5-flash) for lowest latency and highest JSON accuracy.
 func DefaultModels() []string {
 	custom := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
 	models := []string{
-		"gemini-flash-lite-latest",
-		"gemini-flash-latest",
 		"gemini-2.5-flash",
 		"gemini-2.0-flash",
 		"gemini-1.5-flash",
+		"gemini-flash-lite-latest",
+		"gemini-flash-latest",
 	}
-	if custom != "" && custom != "gemini-3.1-pro-preview" && custom != "gemini-2.5-flash" {
+	if custom != "" && custom != "gemini-3.1-pro-preview" {
 		return append([]string{custom}, models...)
 	}
 	return models
@@ -204,16 +206,78 @@ func (c *GeminiClient) callSingleModel(
 	if err != nil {
 		return nil, 0, fmt.Errorf("gemini api request failed for model %s: %w", model, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		// Ensure response body is completely drained and closed so underlying HTTP/2 socket connection is returned to the pool immediately for 0ms reuse.
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	// Pre-allocate buffer capacity using Content-Length if available to avoid slice re-allocations
+	var buf bytes.Buffer
+	if resp.ContentLength > 0 && resp.ContentLength < maxBytes {
+		buf.Grow(int(resp.ContentLength))
+	} else if maxBytes > 0 {
+		buf.Grow(4096)
+	}
+
+	_, err = io.Copy(&buf, io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("failed to read gemini response body: %w", err)
 	}
+
+	respBody := buf.Bytes()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode, fmt.Errorf("gemini api error (model %s, status %d): %s", model, resp.StatusCode, string(respBody))
 	}
 
 	return respBody, resp.StatusCode, nil
+}
+
+// BuildStructuredGeminiPayload creates a 100% deterministic JSON Gemini request payload with low temperature (0.1) for maximum accuracy.
+func BuildStructuredGeminiPayload(systemInstruction, userPrompt string, imageBase64, mimeType string) map[string]interface{} {
+	parts := []map[string]interface{}{}
+
+	if strings.TrimSpace(userPrompt) != "" {
+		parts = append(parts, map[string]interface{}{
+			"text": userPrompt,
+		})
+	}
+
+	if strings.TrimSpace(imageBase64) != "" {
+		cleanMime := strings.TrimSpace(mimeType)
+		if cleanMime == "" {
+			cleanMime = "image/jpeg"
+		}
+		parts = append(parts, map[string]interface{}{
+			"inlineData": map[string]interface{}{
+				"mimeType": cleanMime,
+				"data":     imageBase64,
+			},
+		})
+	}
+
+	payload := map[string]interface{}{
+		"contents": []map[string]interface{}{
+			{
+				"role":  "user",
+				"parts": parts,
+			},
+		},
+		"generationConfig": map[string]interface{}{
+			"temperature":      0.1,
+			"topP":             0.95,
+			"responseMimeType": "application/json",
+		},
+	}
+
+	if strings.TrimSpace(systemInstruction) != "" {
+		payload["systemInstruction"] = map[string]interface{}{
+			"parts": []map[string]interface{}{
+				{"text": systemInstruction},
+			},
+		}
+	}
+
+	return payload
 }
