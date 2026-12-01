@@ -691,7 +691,7 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 		SELECT 
 			COALESCE(bi.product_name, 'Product'),
 			COALESCE(bi.product_sku, ''),
-			COALESCE(bi.quantity, 1),
+			COALESCE(bi.quantity, 1)::float8,
 			COALESCE(bi.unit_price, 0),
 			COALESCE(bi.total_price, 0),
 			COALESCE(b.payment_method, 'cash'),
@@ -792,7 +792,7 @@ func (r *POSRepo) GetRolling10DayCloseReport(ctx context.Context, shopID string)
 		SELECT 
 			COALESCE(bi.product_name, 'Product'),
 			COALESCE(bi.product_sku, ''),
-			COALESCE(bi.quantity, 1),
+			COALESCE(bi.quantity, 1)::float8,
 			COALESCE(bi.unit_price, 0),
 			COALESCE(bi.total_price, 0),
 			COALESCE(b.payment_method, 'cash'),

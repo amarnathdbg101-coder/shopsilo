@@ -68,7 +68,7 @@ type POSBillShareResponse struct {
 type DailySoldProductItem struct {
 	ProductName string  `json:"product_name"`
 	ProductSKU  string  `json:"product_sku"`
-	Quantity    int     `json:"quantity"`
+	Quantity    float64 `json:"quantity"`
 	UnitPrice   float64 `json:"unit_price"`
 	TotalPrice  float64 `json:"total_price"`
 	PaymentMode string  `json:"payment_mode"`

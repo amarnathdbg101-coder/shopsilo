@@ -217,7 +217,7 @@ func (r *ProductRepo) GetMonthlyProfitAnalytics(ctx context.Context, shopID stri
 		)
 		SELECT
 			COALESCE(p.sales_count, 0) + COALESCE(r.sales_count, 0),
-			COALESCE(p.items_count, 0) + COALESCE(r.items_count, 0),
+			COALESCE(ROUND(p.items_count), 0)::int + COALESCE(r.items_count, 0)::int,
 			COALESCE(p.revenue, 0.0) + COALESCE(r.revenue, 0.0),
 			COALESCE(p.cost, 0.0) + COALESCE(r.cost, 0.0)
 		FROM pos_sales p

@@ -140,7 +140,7 @@ func RenderEODReportPDF(
 	}
 
 	totalSales := summary.TotalGrossSales
-	totalUnits := 0
+	totalUnits := 0.0
 	for _, item := range summary.SoldItems {
 		totalUnits += item.Quantity
 	}
@@ -216,7 +216,7 @@ func RenderEODReportPDF(
 	pdf.SetLineWidth(0.6)
 	pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, pillH, "FD")
 
-	pillText := fmt.Sprintf("TOTAL GROSS SALES: Rs. %.2f   •   %d UNITS SOLD   •   %d BILLS", totalSales, totalUnits, summary.TotalBillsCount)
+	pillText := fmt.Sprintf("TOTAL GROSS SALES: Rs. %.2f   •   %.3g UNITS SOLD   •   %d BILLS", totalSales, totalUnits, summary.TotalBillsCount)
 	writeCell(contentLeft, curY, contentWidth, pillH, pillText, "noto-bold", 9.5, cBlueAccent, gopdf.Center|gopdf.Middle)
 	curY += pillH + 6.0
 
@@ -302,7 +302,7 @@ func RenderEODReportPDF(
 			writeCell(contentLeft+w1+4, curY, w2-6, rowH, displayName, "noto-bold", 8.5, cDark, gopdf.Left|gopdf.Middle)
 
 			// Qty
-			writeCell(contentLeft+w1+w2, curY, w3, rowH, fmt.Sprintf("%d", item.Quantity), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
+			writeCell(contentLeft+w1+w2, curY, w3, rowH, fmt.Sprintf("%.3g", item.Quantity), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
 
 			// Rate
 			writeCell(contentLeft+w1+w2+w3, curY, w4-4, rowH, fmt.Sprintf("%.2f", item.UnitPrice), "noto-reg", 8.5, cDark, gopdf.Right|gopdf.Middle)
@@ -331,7 +331,7 @@ func RenderEODReportPDF(
 		pdf.Line(contentLeft, curY+totalRowH, contentRight, curY+totalRowH)
 
 		writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "TOTAL SUMMARY", "noto-bold", 8.5, cDark, gopdf.Left|gopdf.Middle)
-		writeCell(contentLeft+w1+w2, curY, w3, totalRowH, fmt.Sprintf("%d", totalUnits), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
+		writeCell(contentLeft+w1+w2, curY, w3, totalRowH, fmt.Sprintf("%.3g", totalUnits), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
 		writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, totalRowH, fmt.Sprintf("%.2f", totalSales), "noto-bold", 9, cBlueAccent, gopdf.Right|gopdf.Middle)
 		writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, totalRowH, fmt.Sprintf("%d Items", len(summary.SoldItems)), "noto-bold", 8, cDark, gopdf.Center|gopdf.Middle)
 
