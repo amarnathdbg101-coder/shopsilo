@@ -430,6 +430,7 @@ func RouteSetup(c *app.Container) chi.Router {
 		r.Get("/shops/me/inventory/reorder-sheet.pdf", invc.DownloadReorderSheetPDF)     // Shop
 		r.Post("/shops/me/inventory/procurement-pdf", invc.GenerateCustomProcurementPDF) // Shop
 		r.Get("/shops/me/inventory/reorder/whatsapp", invc.GetSupplierReorderWhatsApp)   // Shop
+		r.Get("/shops/me/inventory/missing-cost", invc.GetMissingCostProducts)           // Shop
 
 		// Shop Analytics & Profit Intelligence
 		r.Get("/shops/me/analytics/pulse", ac.GetDukaanPulse)             // Shop

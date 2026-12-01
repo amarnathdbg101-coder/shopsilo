@@ -245,3 +245,24 @@ func (c *InventoryController) GetDemandWatchlist(w http.ResponseWriter, r *http.
 
 	reuse.Success(w, "Customer demand watchlist retrieved successfully", res)
 }
+
+// GetMissingCostProducts returns active products with missing wholesale cost_price (Protected - Shop Owner)
+func (c *InventoryController) GetMissingCostProducts(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	res, err := c.service.GetMissingCostProducts(r.Context(), claims.UserID)
+	if err != nil {
+		if errors.Is(err, services.ErrShopNotFound) {
+			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
+			return
+		}
+		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	reuse.Success(w, "Missing cost price products retrieved successfully", res)
+}

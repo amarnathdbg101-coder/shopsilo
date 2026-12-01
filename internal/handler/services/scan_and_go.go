@@ -282,7 +282,7 @@ func (s *ScanAndGoService) ConvertToBill(
 		posItems = append(posItems, dto.POSSaleItemRequest{
 			ProductID:   it.ProductID,
 			Name:        it.ProductName,
-			Quantity:    it.Quantity,
+			Quantity:    float64(it.Quantity),
 			CustomPrice: &unitPrice,
 		})
 	}

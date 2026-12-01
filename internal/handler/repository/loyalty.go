@@ -462,7 +462,7 @@ func (r *LoyaltyRepo) FindProductByBarcode(ctx context.Context, code string) (*m
 	query := `
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.compare_price, 0),
 		       p.category_id, p.images, COALESCE(p.weight, 0), p.is_active, p.is_featured, p.tags, p.created_at, p.updated_at,
-		       COALESCE(i.quantity, 0), COALESCE(i.reserved_quantity, 0), COALESCE(i.low_stock_threshold, 10)
+		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 10))::int
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		WHERE (p.sku ILIKE $1 OR p.slug = LOWER(TRIM($1)) OR p.attributes->>'barcode' = TRIM($1) OR p.attributes->>'Barcode' = TRIM($1) OR p.attributes::text ILIKE '%' || TRIM($1) || '%' OR p.name ILIKE '%' || TRIM($1) || '%') AND p.is_active = true

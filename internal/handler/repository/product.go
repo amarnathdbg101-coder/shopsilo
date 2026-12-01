@@ -343,7 +343,7 @@ func (r *ProductRepo) Create(ctx context.Context, p *model.Product, initialStock
 	invQuery := `
 		INSERT INTO inventory (product_id, quantity, reserved_quantity, low_stock_threshold)
 		VALUES ($1, $2, 0, $3)
-		RETURNING product_id, quantity, reserved_quantity, low_stock_threshold
+		RETURNING product_id, FLOOR(quantity)::int, FLOOR(reserved_quantity)::int, FLOOR(low_stock_threshold)::int
 	`
 
 	lowThreshold := 1
@@ -423,7 +423,7 @@ func (r *ProductRepo) FindByID(ctx context.Context, id string) (*model.Product, 
 	query := `
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.cost_price, 0), COALESCE(p.compare_price, 0),
 		       COALESCE(p.category_id::text, ''), COALESCE(p.images, '[]'::jsonb), COALESCE(p.weight, 0), p.is_active, p.is_featured, COALESCE(p.tags, '{}'), COALESCE(p.attributes, '{}'::jsonb), p.created_at, p.updated_at,
-		       COALESCE(i.quantity, 0), COALESCE(i.reserved_quantity, 0), COALESCE(i.low_stock_threshold, 1),
+		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(s.name, ''), COALESCE(s.slug, ''), COALESCE(s.phone, ''), COALESCE(s.address, ''), COALESCE(s.city, ''),
 		       s.latitude, s.longitude, COALESCE(c.name, ''),
 		       COALESCE(p.is_price_public, true)
@@ -510,8 +510,12 @@ func (r *ProductRepo) FindByIDs(ctx context.Context, shopID string, ids []string
 	query := `
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.cost_price, 0), COALESCE(p.compare_price, 0),
 		       COALESCE(p.category_id::text, ''), COALESCE(p.images, '[]'::jsonb), COALESCE(p.weight, 0), p.is_active, p.is_featured, COALESCE(p.tags, '{}'), COALESCE(p.attributes, '{}'::jsonb), p.created_at, p.updated_at,
-		       COALESCE(i.quantity, 0), COALESCE(i.reserved_quantity, 0), COALESCE(i.low_stock_threshold, 1),
-		       COALESCE(p.is_price_public, true)
+		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
+		       COALESCE(i.quantity, 0)::float8,
+		       COALESCE(p.is_price_public, true),
+		       COALESCE(p.gst_rate, 0)::float8, COALESCE(p.hsn_code, ''), COALESCE(p.is_tax_inclusive, true),
+		       COALESCE(p.base_unit, 'pcs'), COALESCE(p.pack_unit, ''), COALESCE(p.pack_size, 1)::float8, COALESCE(p.pack_price, 0)::float8,
+		       COALESCE(p.default_reorder_packs, 0)::float8, COALESCE(p.track_expiry, false), COALESCE(p.is_quick_pos, false)
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		WHERE p.shop_id = $1 AND p.id = ANY($2) AND p.is_active = true
@@ -552,7 +556,18 @@ func (r *ProductRepo) FindByIDs(ctx context.Context, shopID string, ids []string
 			&inv.Quantity,
 			&inv.ReservedQuantity,
 			&inv.LowStockThreshold,
+			&p.DecimalStock,
 			&p.IsPricePublic,
+			&p.GSTRate,
+			&p.HSNCode,
+			&p.IsTaxInclusive,
+			&p.BaseUnit,
+			&p.PackUnit,
+			&p.PackSize,
+			&p.PackPrice,
+			&p.DefaultReorderPacks,
+			&p.TrackExpiry,
+			&p.IsQuickPOS,
 		)
 		if err != nil {
 			r.logger.Error("failed to scan product row", zap.Error(err))
@@ -588,7 +603,7 @@ func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*model.Produ
 	query := `
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.cost_price, 0), COALESCE(p.compare_price, 0),
 		       COALESCE(p.category_id::text, ''), COALESCE(p.images, '[]'::jsonb), COALESCE(p.weight, 0), p.is_active, p.is_featured, COALESCE(p.tags, '{}'), COALESCE(p.attributes, '{}'::jsonb), p.created_at, p.updated_at,
-		       COALESCE(i.quantity, 0), COALESCE(i.reserved_quantity, 0), COALESCE(i.low_stock_threshold, 1),
+		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(s.name, ''), COALESCE(s.slug, ''), COALESCE(s.phone, ''), COALESCE(s.address, ''), COALESCE(s.city, ''),
 		       s.latitude, s.longitude, COALESCE(c.name, ''),
 		       COALESCE(p.is_price_public, true)
@@ -671,7 +686,7 @@ func (r *ProductRepo) FindBySKU(ctx context.Context, shopID, sku string) (*model
 	query := `
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.cost_price, 0), COALESCE(p.compare_price, 0),
 		       COALESCE(p.category_id::text, ''), COALESCE(p.images, '[]'::jsonb), COALESCE(p.weight, 0), p.is_active, p.is_featured, COALESCE(p.tags, '{}'), COALESCE(p.attributes, '{}'::jsonb), p.created_at, p.updated_at,
-		       COALESCE(i.quantity, 0), COALESCE(i.reserved_quantity, 0), COALESCE(i.low_stock_threshold, 1),
+		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(p.is_price_public, true)
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
@@ -1056,7 +1071,7 @@ func (r *ProductRepo) FindAll(ctx context.Context, filter dto.ProductFilter) ([]
 	query := fmt.Sprintf(`
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.cost_price, 0), COALESCE(p.compare_price, 0),
 		       COALESCE(p.category_id::text, ''), COALESCE(p.images, '[]'::jsonb), COALESCE(p.weight, 0), p.is_active, p.is_featured, COALESCE(p.tags, '{}'), COALESCE(p.attributes, '{}'::jsonb), p.created_at, p.updated_at,
-		       COALESCE(i.quantity, 0), COALESCE(i.reserved_quantity, 0), COALESCE(i.low_stock_threshold, 1),
+		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(s.name, ''), COALESCE(s.slug, ''), COALESCE(s.phone, ''), COALESCE(s.address, ''), COALESCE(s.city, ''),
 		       s.latitude, s.longitude, COALESCE(c.name, ''),
 		       COALESCE(p.is_price_public, true)
@@ -1298,7 +1313,7 @@ func (r *ProductRepo) Update(ctx context.Context, p *model.Product, stock *int) 
 	} else {
 		_, _ = tx.Exec(ctx, `UPDATE inventory SET low_stock_threshold = $1, updated_at = NOW() WHERE product_id = $2`, lowLimit, updated.ID)
 		var qty, reserved, lowStock int
-		_ = tx.QueryRow(ctx, `SELECT COALESCE(quantity, 0), COALESCE(reserved_quantity, 0), COALESCE(low_stock_threshold, 1) FROM inventory WHERE product_id = $1`, updated.ID).Scan(&qty, &reserved, &lowStock)
+		_ = tx.QueryRow(ctx, `SELECT FLOOR(COALESCE(quantity, 0))::int, FLOOR(COALESCE(reserved_quantity, 0))::int, FLOOR(COALESCE(low_stock_threshold, 1))::int FROM inventory WHERE product_id = $1`, updated.ID).Scan(&qty, &reserved, &lowStock)
 		avail := qty - reserved
 		if avail < 0 {
 			avail = 0

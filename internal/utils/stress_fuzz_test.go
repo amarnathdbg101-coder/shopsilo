@@ -55,7 +55,7 @@ func TestNativePDF_StressAndEdgeCases(t *testing.T) {
 			for j := 0; j < itemCount; j++ {
 				items = append(items, &model.POSBillItem{
 					ProductName: fmt.Sprintf("दाल / Item #%d-%d ₹", g, j),
-					Quantity:    r.Intn(20) + 1,
+					Quantity:    float64(r.Intn(20) + 1),
 					UnitPrice:   float64(r.Intn(5000)) + 0.5,
 					TotalPrice:  float64(r.Intn(10000)) + 1.0,
 				})

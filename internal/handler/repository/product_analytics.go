@@ -18,10 +18,24 @@ import (
 )
 
 func (r *ProductRepo) AdjustInventoryStock(ctx context.Context, shopID, productID string, adjustment int, threshold *int) (*model.Inventory, error) {
-	var exists bool
-	err := r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM products WHERE id = $1 AND shop_id = $2)`, productID, shopID).Scan(&exists)
-	if err != nil || !exists {
-		return nil, ErrProductNotFound
+	return r.AdjustInventoryStockEx(ctx, shopID, productID, adjustment, "base", threshold, nil)
+}
+
+// AdjustInventoryStockEx adjusts stock with optional pack-to-base unit conversion (e.g. 2 Peti -> +24 pcs)
+// and optional update of saved default_reorder_packs for Mandi Reorder Memory.
+func (r *ProductRepo) AdjustInventoryStockEx(ctx context.Context, shopID, productID string, adjustment int, unitMode string, threshold *int, saveDefaultReorderPacks *float64) (*model.Inventory, error) {
+	var packSize float64
+	err := r.db.QueryRow(ctx, `SELECT COALESCE(pack_size, 1)::float8 FROM products WHERE id = $1 AND shop_id = $2`, productID, shopID).Scan(&packSize)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, ErrProductNotFound
+		}
+		return nil, err
+	}
+
+	effectiveDelta := float64(adjustment)
+	if unitMode == "pack" && packSize > 0 {
+		effectiveDelta = math.Round((float64(adjustment)*packSize)*1000) / 1000
 	}
 
 	query := `
@@ -30,10 +44,10 @@ func (r *ProductRepo) AdjustInventoryStock(ctx context.Context, shopID, productI
 		    low_stock_threshold = COALESCE($2, low_stock_threshold),
 		    updated_at = NOW()
 		WHERE product_id = $3
-		RETURNING product_id, quantity, reserved_quantity, low_stock_threshold
+		RETURNING product_id, FLOOR(quantity)::int, FLOOR(reserved_quantity)::int, FLOOR(low_stock_threshold)::int
 	`
 	inv := &model.Inventory{}
-	err = r.db.QueryRow(ctx, query, adjustment, threshold, productID).Scan(
+	err = r.db.QueryRow(ctx, query, effectiveDelta, threshold, productID).Scan(
 		&inv.ProductID,
 		&inv.Quantity,
 		&inv.ReservedQuantity,
@@ -43,6 +57,12 @@ func (r *ProductRepo) AdjustInventoryStock(ctx context.Context, shopID, productI
 		r.logger.Error("failed to adjust inventory", zap.Error(err), zap.String("product_id", productID))
 		return nil, err
 	}
+
+	if saveDefaultReorderPacks != nil && *saveDefaultReorderPacks >= 0 {
+		_, _ = r.db.Exec(ctx, `UPDATE products SET default_reorder_packs = $1, updated_at = NOW() WHERE id = $2 AND shop_id = $3`,
+			*saveDefaultReorderPacks, productID, shopID)
+	}
+
 	inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
 	if inv.AvailableQuantity < 0 {
 		inv.AvailableQuantity = 0
@@ -53,7 +73,9 @@ func (r *ProductRepo) AdjustInventoryStock(ctx context.Context, shopID, productI
 func (r *ProductRepo) GetLowStockProducts(ctx context.Context, shopID string) ([]*dto.LowStockProduct, error) {
 	query := `
 		SELECT p.id, p.name, p.sku, p.price,
-		       i.quantity, i.reserved_quantity, i.low_stock_threshold
+		       FLOOR(i.quantity)::int, FLOOR(i.reserved_quantity)::int, FLOOR(i.low_stock_threshold)::int,
+		       COALESCE(p.base_unit, 'pcs'), COALESCE(p.pack_unit, ''),
+		       COALESCE(p.pack_size, 1)::float8, COALESCE(p.default_reorder_packs, 0)::float8
 		FROM products p
 		JOIN inventory i ON i.product_id = p.id
 		WHERE p.shop_id = $1 AND p.is_active = true AND i.quantity <= i.low_stock_threshold
@@ -77,6 +99,10 @@ func (r *ProductRepo) GetLowStockProducts(ctx context.Context, shopID string) ([
 			&item.CurrentStock,
 			&item.ReservedStock,
 			&item.LowStockThreshold,
+			&item.BaseUnit,
+			&item.PackUnit,
+			&item.PackSize,
+			&item.DefaultReorderPacks,
 		)
 		if err != nil {
 			r.logger.Error("failed to scan low stock row", zap.Error(err))
@@ -93,11 +119,53 @@ func (r *ProductRepo) GetLowStockProducts(ctx context.Context, shopID string) ([
 		if suggested < 10 {
 			suggested = 10
 		}
+
+		// Mandi Reorder Memory: if shop owner saved a wholesale pack unit (e.g. Peti/Bora),
+		// auto-fill the reorder sheet with that exact unit & saved pack quantity.
+		if strings.TrimSpace(item.PackUnit) != "" && item.PackSize > 0 {
+			packQty := item.DefaultReorderPacks
+			if packQty <= 0 {
+				packQty = math.Ceil(float64(suggested) / item.PackSize)
+			}
+			suggested = int(math.Ceil(packQty * item.PackSize))
+			baseLabel := strings.TrimSpace(item.BaseUnit)
+			if baseLabel == "" {
+				baseLabel = "pcs"
+			}
+			item.SuggestedPackDisplay = fmt.Sprintf("%g %s (%d %s)", packQty, strings.TrimSpace(item.PackUnit), suggested, baseLabel)
+		}
 		item.SuggestedReorderQty = suggested
 
 		items = append(items, item)
 	}
 
+	return items, nil
+}
+
+// GetMissingCostProducts returns active products with cost_price <= 0 so owners can fix profit accuracy.
+func (r *ProductRepo) GetMissingCostProducts(ctx context.Context, shopID string) ([]*dto.MissingCostProductItem, error) {
+	query := `
+		SELECT p.id, p.name, COALESCE(p.sku, ''), p.price, FLOOR(COALESCE(i.quantity, 0))::int
+		FROM products p
+		LEFT JOIN inventory i ON i.product_id = p.id
+		WHERE p.shop_id = $1 AND p.is_active = true AND COALESCE(p.cost_price, 0) <= 0
+		ORDER BY p.name ASC
+	`
+	rows, err := r.db.Query(ctx, query, shopID)
+	if err != nil {
+		r.logger.Error("failed to get missing cost products", zap.Error(err), zap.String("shop_id", shopID))
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]*dto.MissingCostProductItem, 0)
+	for rows.Next() {
+		var it dto.MissingCostProductItem
+		if err := rows.Scan(&it.ProductID, &it.Name, &it.SKU, &it.SellingPrice, &it.CurrentStock); err != nil {
+			return nil, err
+		}
+		items = append(items, &it)
+	}
 	return items, nil
 }
 
@@ -234,8 +302,8 @@ func (r *ProductRepo) GetProductPerformanceMatrix(ctx context.Context, shopID st
 			GROUP BY product_id
 		)
 		SELECT 
-			p.id, p.name, p.sku, p.price, COALESCE(p.cost_price, 0),
-			COALESCE(i.quantity, 0),
+			COALESCE(p.id, p.id), p.name, p.sku, p.price, COALESCE(p.cost_price, 0),
+			FLOOR(COALESCE(i.quantity, 0))::int,
 			COALESCE(sold.sold_qty, 0) AS total_sold_qty,
 			COALESCE(sold.total_profit, 0) AS total_profit,
 			COALESCE(EXTRACT(DAY FROM (NOW() - p.created_at))::int, 0) AS days_in_stock
@@ -488,7 +556,7 @@ func (r *ProductRepo) FindNearbyProducts(
 		SELECT
 			p.id, p.name, p.slug, p.price, COALESCE(p.compare_price, 0), COALESCE(p.sku, ''),
 			COALESCE(p.is_price_public, true),
-			COALESCE(p.images, '[]'::jsonb), (i.quantity - i.reserved_quantity) AS avail_qty,
+			COALESCE(p.images, '[]'::jsonb), FLOOR(i.quantity - i.reserved_quantity)::int AS avail_qty,
 			s.id AS shop_id, s.name AS shop_name, s.slug AS shop_slug, s.address AS shop_address, s.phone AS shop_phone,
 			COALESCE(s.city, ''), COALESCE(s.latitude, 0), COALESCE(s.longitude, 0),
 			s.is_open, COALESCE(s.opening_time, ''), COALESCE(s.closing_time, ''), COALESCE(s.weekly_off, ''),
@@ -757,7 +825,7 @@ func (r *ProductRepo) GetDemandWatchlist(ctx context.Context, shopID string) ([]
 	query := `
 		SELECT 
 			p.id, p.name, p.sku, 
-			(i.quantity - i.reserved_quantity) AS current_stock,
+			FLOOR(i.quantity - i.reserved_quantity)::int AS current_stock,
 			COUNT(a.id) AS waiting_customers_count
 		FROM product_stock_alerts a
 		JOIN products p ON a.product_id = p.id
@@ -812,7 +880,7 @@ func (r *ProductRepo) FindActiveProductsByTokens(ctx context.Context, shopID str
 
 	query := fmt.Sprintf(`
 		SELECT p.id, p.shop_id, p.name, p.sku, p.price, COALESCE(p.cost_price, 0),
-		       COALESCE(i.quantity, 0) - COALESCE(i.reserved_quantity, 0) AS available_stock
+		       FLOOR(COALESCE(i.quantity, 0) - COALESCE(i.reserved_quantity, 0))::int AS available_stock
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		WHERE p.shop_id = $1 AND p.is_active = true AND (%s)
@@ -1010,9 +1078,9 @@ func (r *ProductRepo) GetAdvisorProductStats(ctx context.Context, shopID string,
 			COALESCE(p.sku, ''),
 			p.price,
 			COALESCE(p.cost_price, 0),
-			GREATEST(COALESCE(i.quantity, 0), 0),
-			COALESCE(s.sold_30d, 0),
-			COALESCE(s.sold_45d, 0),
+			FLOOR(GREATEST(COALESCE(i.quantity, 0), 0))::int,
+			FLOOR(COALESCE(s.sold_30d, 0))::int,
+			FLOOR(COALESCE(s.sold_45d, 0))::int,
 			COALESCE(s.co_bills, 0),
 			GREATEST(EXTRACT(DAY FROM ($2::timestamp - p.created_at))::int, 0)
 		FROM products p

@@ -132,7 +132,7 @@ func (r *MasterCatalogRepo) FindShopProductByBarcode(ctx context.Context, shopID
 			p.price, COALESCE(p.cost_price, 0.0), COALESCE(p.compare_price, 0.0),
 			COALESCE(p.weight, 0.0), p.images,
 			p.tags, p.attributes, p.is_active, p.is_featured,
-			COALESCE(i.quantity, 0), COALESCE(i.low_stock_threshold, 5),
+			FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 5))::int,
 			p.created_at, p.updated_at
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
@@ -681,7 +681,7 @@ func (r *MasterCatalogRepo) ListSoftDeletedProducts(ctx context.Context, search 
 	selectQuery := fmt.Sprintf(`
 		SELECT 
 			p.id, p.shop_id, s.name AS shop_name, p.name, COALESCE(p.sku, ''),
-			p.price, COALESCE(p.cost_price, 0), COALESCE(i.quantity, 0),
+			p.price, COALESCE(p.cost_price, 0), FLOOR(COALESCE(i.quantity, 0))::int,
 			p.deleted_at, p.created_at
 		FROM products p
 		JOIN shops s ON p.shop_id = s.id
@@ -785,7 +785,7 @@ func (r *MasterCatalogRepo) ListAllStoreProducts(ctx context.Context, search, sh
 			COALESCE(c.name, p.attributes->>'category_name', p.attributes->>'category', '') AS category_name,
 			p.price,
 			COALESCE(p.cost_price, 0),
-			COALESCE(i.quantity, 0),
+			FLOOR(COALESCE(i.quantity, 0))::int,
 			p.is_active,
 			p.created_at
 		FROM products p

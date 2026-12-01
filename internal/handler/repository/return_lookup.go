@@ -68,7 +68,7 @@ func (r *ReturnLookupRepo) FindPastPurchases(ctx context.Context, filter dto.Ret
 
 	query := fmt.Sprintf(`
 		SELECT b.id, b.bill_number, b.created_at, COALESCE(b.customer_name, ''), COALESCE(b.customer_phone, ''),
-		       bi.product_id, bi.variant_id, bi.product_name, bi.quantity, bi.unit_price,
+		       bi.product_id, bi.variant_id, bi.product_name, FLOOR(bi.quantity)::int, bi.unit_price,
 		       COALESCE(bi.unit_cost, 0.00), bi.total_price, b.payment_method, b.status
 		FROM pos_bill_items bi
 		JOIN pos_bills b ON b.id = bi.bill_id

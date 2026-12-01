@@ -333,7 +333,7 @@ func GenerateNativeBillPDF(bill *model.POSBill, opts NativePDFOptions) ([]byte, 
 		// 3. Quantity
 		_ = pdf.SetFont("noto-bold", "", 8)
 		pdf.SetXY(contentLeft+w1+w2, curY)
-		_ = pdf.CellWithOption(&gopdf.Rect{W: w3, H: rowHeight}, fmt.Sprintf("%d", it.Quantity), gopdf.CellOption{Align: gopdf.Center | gopdf.Middle})
+		_ = pdf.CellWithOption(&gopdf.Rect{W: w3, H: rowHeight}, fmt.Sprintf("%.3g", it.Quantity), gopdf.CellOption{Align: gopdf.Center | gopdf.Middle})
 
 		// 4. Rate
 		pdf.SetTextColor(cDark[0], cDark[1], cDark[2])
@@ -578,7 +578,7 @@ func GenerateNativeThermalBillPDF(bill *model.POSBill) ([]byte, error) {
 		_ = pdf.Cell(&gopdf.Rect{W: 110, H: 10}, displayName)
 
 		pdf.SetXY(120, curY)
-		_ = pdf.CellWithOption(&gopdf.Rect{W: 30, H: 10}, fmt.Sprintf("%d", it.Quantity), gopdf.CellOption{Align: gopdf.Center})
+		_ = pdf.CellWithOption(&gopdf.Rect{W: 30, H: 10}, fmt.Sprintf("%.3g", it.Quantity), gopdf.CellOption{Align: gopdf.Center})
 
 		pdf.SetXY(150, curY)
 		_ = pdf.CellWithOption(&gopdf.Rect{W: 66, H: 10}, fmt.Sprintf("₹%.2f", it.TotalPrice), gopdf.CellOption{Align: gopdf.Right})

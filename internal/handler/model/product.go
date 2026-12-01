@@ -50,11 +50,22 @@ type Product struct {
 	Tags              []string               `json:"tags"`
 	Attributes        map[string]interface{} `json:"attributes,omitempty"` // Brand, Model, Size, Color, Gender, Season, etc.
 	Inventory         *Inventory             `json:"inventory,omitempty"`
-	StockQuantity     int                    `json:"stock_quantity"`
-	MinStock          int                    `json:"min_stock"`
-	LowStockThreshold int                    `json:"low_stock_threshold"`
-	CreatedAt         time.Time              `json:"created_at"`
-	UpdatedAt         time.Time              `json:"updated_at"`
+	StockQuantity       int                    `json:"stock_quantity"`
+	DecimalStock        float64                `json:"decimal_stock,omitempty"`
+	MinStock            int                    `json:"min_stock"`
+	LowStockThreshold   int                    `json:"low_stock_threshold"`
+	GSTRate             float64                `json:"gst_rate"`
+	HSNCode             string                 `json:"hsn_code,omitempty"`
+	IsTaxInclusive      bool                   `json:"is_tax_inclusive"`
+	BaseUnit            string                 `json:"base_unit,omitempty"`
+	PackUnit            string                 `json:"pack_unit,omitempty"`
+	PackSize            float64                `json:"pack_size,omitempty"`
+	PackPrice           float64                `json:"pack_price,omitempty"`
+	DefaultReorderPacks float64                `json:"default_reorder_packs,omitempty"`
+	TrackExpiry         bool                   `json:"track_expiry"`
+	IsQuickPOS          bool                   `json:"is_quick_pos"`
+	CreatedAt           time.Time              `json:"created_at"`
+	UpdatedAt           time.Time              `json:"updated_at"`
 }
 
 type Inventory struct {

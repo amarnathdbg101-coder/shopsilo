@@ -247,7 +247,7 @@ func TestGenerateNativeBillPDF_MultiPageOverflow(t *testing.T) {
 		bill.Items[i] = &model.POSBillItem{
 			ProductName: fmt.Sprintf("Designer Kurti / Cosmetic Item #%d", i+1),
 			ProductSKU:  fmt.Sprintf("SKU-%03d", i+1),
-			Quantity:    1 + (i % 3),
+			Quantity:    float64(1 + (i % 3)),
 			UnitPrice:   150.0 + float64(i*10),
 			TotalPrice:  (150.0 + float64(i*10)) * float64(1+(i%3)),
 		}

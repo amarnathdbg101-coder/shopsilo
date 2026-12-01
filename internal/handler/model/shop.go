@@ -18,6 +18,8 @@ type Shop struct {
 	Pincode           string    `json:"pincode,omitempty"`
 	WhatsAppNumber    string    `json:"whatsapp_number,omitempty"`
 	UPIID             string    `json:"upi_id,omitempty"`
+	GSTMode           string    `json:"gst_mode,omitempty"` // 'non_gst' or 'regular'
+	GSTIN             string    `json:"gstin,omitempty"`
 	LogoURL           string    `json:"logo_url,omitempty"`
 	Banners           []string  `json:"banners"` // max 4 promotional banners
 	Timing            string    `json:"timing,omitempty"`

@@ -7,10 +7,17 @@ type POSBill struct {
 	ID                 string         `json:"id"`
 	ShopID             string         `json:"shop_id"`
 	BillNumber         string         `json:"bill_number"`
+	IdempotencyKey     string         `json:"idempotency_key,omitempty"`
 	CustomerPhone      string         `json:"customer_phone,omitempty"`
 	CustomerUserID     *string        `json:"customer_user_id,omitempty"`
 	Subtotal           float64        `json:"subtotal"`
 	DiscountAmount     float64        `json:"discount_amount"`
+	TaxAmount          float64        `json:"tax_amount"`
+	CGSTAmount         float64        `json:"cgst_amount"`
+	SGSTAmount         float64        `json:"sgst_amount"`
+	CreditNoteCode     string         `json:"credit_note_code,omitempty"`
+	CreditNoteAmount   float64        `json:"credit_note_amount,omitempty"`
+	TotalSavings       float64        `json:"total_savings,omitempty"`
 	TotalAmount        float64        `json:"total_amount"`
 	TotalCost          float64        `json:"total_cost"`
 	NetProfit          float64        `json:"net_profit"`
@@ -33,12 +40,17 @@ type POSBillItem struct {
 	ProductID        string  `json:"product_id"`
 	ProductName      string  `json:"product_name"`
 	ProductSKU       string  `json:"product_sku,omitempty"`
-	Quantity         int     `json:"quantity"`
-	ReturnedQuantity int     `json:"returned_quantity"`
+	Quantity         float64 `json:"quantity"`
+	ReturnedQuantity float64 `json:"returned_quantity"`
+	UnitLabel        string  `json:"unit_label,omitempty"`
 	UnitPrice        float64 `json:"unit_price"`
 	UnitCost         float64 `json:"unit_cost"`
+	GSTRate          float64 `json:"gst_rate"`
+	HSNCode          string  `json:"hsn_code,omitempty"`
+	TaxAmount        float64 `json:"tax_amount"`
+	MRPSavings       float64 `json:"mrp_savings,omitempty"`
 	TotalPrice       float64 `json:"total_price"`
-	RemainingStock   int     `json:"remaining_stock,omitempty"`
+	RemainingStock   float64 `json:"remaining_stock,omitempty"`
 }
 
 type DailySalesSummary struct {

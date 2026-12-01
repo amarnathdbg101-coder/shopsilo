@@ -243,7 +243,8 @@ func (r *ShopRepo) FindByUserID(ctx context.Context, userID string) (*model.Shop
 	query := `
 		SELECT id, user_id, name, slug, COALESCE(description, ''), COALESCE(category, ''), COALESCE(phone, ''), COALESCE(address, ''),
 		       latitude, longitude, COALESCE(city, ''), COALESCE(pincode, ''), COALESCE(whatsapp_number, ''),
-		       COALESCE(upi_id, ''), COALESCE(logo_url, ''), banners, COALESCE(timing, ''),
+		       COALESCE(upi_id, ''), COALESCE(gst_mode, 'non_gst'), COALESCE(gstin, ''),
+		       COALESCE(logo_url, ''), banners, COALESCE(timing, ''),
 		       COALESCE(opening_time, '09:00'), COALESCE(closing_time, '21:00'), COALESCE(weekly_off, ''),
 		       is_open, is_active, status, flagged_count, COALESCE(suspension_reason, ''),
 		       COALESCE(creation_ip, ''), COALESCE(creation_user_agent, ''), COALESCE(device_fingerprint, ''),
@@ -270,6 +271,8 @@ func (r *ShopRepo) FindByUserID(ctx context.Context, userID string) (*model.Shop
 		&s.Pincode,
 		&s.WhatsAppNumber,
 		&s.UPIID,
+		&s.GSTMode,
+		&s.GSTIN,
 		&s.LogoURL,
 		&bannersScanned,
 		&s.Timing,

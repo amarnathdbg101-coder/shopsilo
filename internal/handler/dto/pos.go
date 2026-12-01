@@ -6,7 +6,8 @@ import "shopMe/internal/handler/model"
 type POSSaleItemRequest struct {
 	ProductID   string   `json:"product_id,omitempty"`
 	Name        string   `json:"name,omitempty"`
-	Quantity    int      `json:"quantity" validate:"required,gt=0"`
+	Quantity    float64  `json:"quantity" validate:"required,gt=0"`
+	UnitMode    string   `json:"unit_mode,omitempty" validate:"omitempty,oneof=base pack"` // 'base' (default) or 'pack' (e.g. Peti/Bora)
 	UnitPrice   float64  `json:"unit_price,omitempty" validate:"omitempty,gte=0"`
 	CustomPrice *float64 `json:"custom_price,omitempty" validate:"omitempty,gte=0"`
 	VariantSize string   `json:"variant_size,omitempty"` // Selected size option e.g. "1 kg", "5 kg"
@@ -19,10 +20,12 @@ type POSSplitPayment struct {
 }
 
 type CreatePOSSaleRequest struct {
+	IdempotencyKey      string               `json:"idempotency_key,omitempty" validate:"omitempty,max=100"`
 	CustomerPhone       string               `json:"customer_phone,omitempty" validate:"omitempty,max=20"`
 	CustomerName        string               `json:"customer_name,omitempty" validate:"omitempty,max=100"`
 	Items               []POSSaleItemRequest `json:"items" validate:"required,min=1,dive"`
 	DiscountAmount      float64              `json:"discount_amount" validate:"gte=0"`
+	CreditNoteCode      string               `json:"credit_note_code,omitempty" validate:"omitempty,max=50"`
 	PaymentMethod       string               `json:"payment_method" validate:"required,oneof=cash upi card online credit khata split"`
 	SplitPayments       *POSSplitPayment     `json:"split_payments,omitempty"`
 	RedeemLoyaltyPoints int                  `json:"redeem_loyalty_points,omitempty" validate:"omitempty,gte=0"`
@@ -31,6 +34,10 @@ type CreatePOSSaleRequest struct {
 type POSSaleResponse struct {
 	Bill                  *model.POSBill `json:"bill"`
 	ReceiptURL            string         `json:"receipt_url"`
+	UPIQRPayload          string         `json:"upi_qr_payload,omitempty"`
+	CreditNoteApplied     float64        `json:"credit_note_applied,omitempty"`
+	TotalSavings          float64        `json:"total_savings,omitempty"`
+	IdempotentHit         bool           `json:"idempotent_hit,omitempty"`
 	LoyaltyPointsCredited int            `json:"loyalty_points_credited"`
 	LoyaltyPointsRedeemed int            `json:"loyalty_points_redeemed,omitempty"`
 	LoyaltyDiscountAmount float64        `json:"loyalty_discount_amount,omitempty"`

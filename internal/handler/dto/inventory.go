@@ -7,22 +7,43 @@ import (
 )
 
 type AdjustStockRequest struct {
-	ProductID         string `json:"product_id" validate:"required,uuid"`
-	Adjustment        int    `json:"adjustment" validate:"required"` // e.g. +50 or -5
-	LowStockThreshold *int   `json:"low_stock_threshold,omitempty" validate:"omitempty,gte=0,lte=1000"`
-	Notes             string `json:"notes,omitempty" validate:"omitempty,max=200"`
+	ProductID               string   `json:"product_id" validate:"required,uuid"`
+	Adjustment              int      `json:"adjustment" validate:"required"` // e.g. +50 or -5 (or +2 if unit_mode="pack")
+	UnitMode                string   `json:"unit_mode,omitempty" validate:"omitempty,oneof=base pack"`
+	LowStockThreshold       *int     `json:"low_stock_threshold,omitempty" validate:"omitempty,gte=0,lte=1000"`
+	SaveDefaultReorderPacks *float64 `json:"save_default_reorder_packs,omitempty" validate:"omitempty,gte=0"`
+	Notes                   string   `json:"notes,omitempty" validate:"omitempty,max=200"`
 }
 
 type LowStockProduct struct {
-	ProductID           string  `json:"product_id"`
-	Name                string  `json:"name"`
-	SKU                 string  `json:"sku"`
-	CurrentStock        int     `json:"current_stock"`
-	ReservedStock       int     `json:"reserved_stock"`
-	AvailableStock      int     `json:"available_stock"`
-	LowStockThreshold   int     `json:"low_stock_threshold"`
-	Price               float64 `json:"price"`
-	SuggestedReorderQty int     `json:"suggested_reorder_qty"`
+	ProductID            string  `json:"product_id"`
+	Name                 string  `json:"name"`
+	SKU                  string  `json:"sku"`
+	CurrentStock         int     `json:"current_stock"`
+	ReservedStock        int     `json:"reserved_stock"`
+	AvailableStock       int     `json:"available_stock"`
+	LowStockThreshold    int     `json:"low_stock_threshold"`
+	Price                float64 `json:"price"`
+	BaseUnit             string  `json:"base_unit,omitempty"`
+	PackUnit             string  `json:"pack_unit,omitempty"`
+	PackSize             float64 `json:"pack_size,omitempty"`
+	DefaultReorderPacks  float64 `json:"default_reorder_packs,omitempty"`
+	SuggestedReorderQty  int     `json:"suggested_reorder_qty"`
+	SuggestedPackDisplay string  `json:"suggested_pack_display,omitempty"`
+}
+
+// MissingCostProductItem highlights active products without wholesale cost_price so profit reports stay accurate.
+type MissingCostProductItem struct {
+	ProductID    string  `json:"product_id"`
+	Name         string  `json:"name"`
+	SKU          string  `json:"sku"`
+	SellingPrice float64 `json:"selling_price"`
+	CurrentStock int     `json:"current_stock"`
+}
+
+type MissingCostProductsResponse struct {
+	TotalMissingCost int                       `json:"total_missing_cost"`
+	Items            []*MissingCostProductItem `json:"items"`
 }
 
 type LowStockResponse struct {

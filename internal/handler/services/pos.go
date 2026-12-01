@@ -75,6 +75,8 @@ func normalizePOSItems(items []dto.POSSaleItemRequest) ([]dto.POSSaleItemRequest
 		key := cleanPID
 		if key == "" || strings.HasPrefix(key, "custom_") {
 			key = "custom:" + cleanName
+		} else if it.UnitMode == "pack" {
+			key = cleanPID + ":pack"
 		}
 
 		if idx, exists := seen[key]; exists {
@@ -114,7 +116,7 @@ func calculateParkedCartTotal(items []dto.POSSaleItemRequest, products map[strin
 			if *it.CustomPrice < 0 {
 				return 0, errors.New("custom price cannot be negative")
 			}
-			totalAmount += *it.CustomPrice * float64(it.Quantity)
+			totalAmount += *it.CustomPrice * it.Quantity
 			continue
 		}
 
@@ -122,7 +124,7 @@ func calculateParkedCartTotal(items []dto.POSSaleItemRequest, products map[strin
 		if !ok || prod == nil {
 			return 0, fmt.Errorf("product %s not found or inactive in your shop", it.ProductID)
 		}
-		totalAmount += prod.Price * float64(it.Quantity)
+		totalAmount += prod.Price * it.Quantity
 	}
 
 	return totalAmount, nil
@@ -157,6 +159,23 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		return nil, err
 	}
 
+	// 1. Idempotency Guard: return existing bill if the same idempotency_key was already processed
+	cleanIdempKey := strings.TrimSpace(input.IdempotencyKey)
+	if cleanIdempKey != "" {
+		if existingBill, err := s.posRepo.FindBillByIdempotencyKey(ctx, shop.ID, cleanIdempKey); err == nil && existingBill != nil {
+			receiptURL := fmt.Sprintf("/shops/me/pos/receipts/%s.pdf", existingBill.BillNumber)
+			return &dto.POSSaleResponse{
+				Bill:              existingBill,
+				ReceiptURL:        receiptURL,
+				UPIQRPayload:      buildUPIQRPayload(shop.UPIID, shop.Name, existingBill.BillNumber, existingBill.TotalAmount),
+				CreditNoteApplied: existingBill.CreditNoteAmount,
+				TotalSavings:      existingBill.TotalSavings,
+				IdempotentHit:     true,
+				WhatsAppShareURL:  buildWhatsAppBillURL(existingBill.CustomerPhone, shop.Name, shop.Slug, existingBill.BillNumber, existingBill.TotalAmount, existingBill.TotalSavings, receiptURL),
+			}, nil
+		}
+	}
+
 	if input.PaymentMethod == "credit" && strings.TrimSpace(input.CustomerPhone) == "" {
 		return nil, errors.New("customer phone number is required when billing on credit (udhar)")
 	}
@@ -170,6 +189,8 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 	var billItems []*model.POSBillItem
 	var subtotal float64
 	var totalCost float64
+	var totalTax float64
+	var totalSavings float64
 
 	// Fetch catalog products in a single optimized batch query
 	catalogProductIDs := make([]string, 0, len(input.Items))
@@ -201,6 +222,12 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		var unitPrice float64
 		var unitCost float64
 		var validProductID string
+		deductQty := it.Quantity
+		unitLabel := "pcs"
+		var gstRate float64
+		var hsnCode string
+		isTaxInclusive := true
+		var mrpPrice float64
 
 		if isCustom {
 			itemName = strings.TrimSpace(it.Name)
@@ -227,6 +254,24 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 			itemSKU = prod.SKU
 			unitPrice = prod.Price
 			unitCost = prod.CostPrice
+			gstRate = prod.GSTRate
+			hsnCode = prod.HSNCode
+			isTaxInclusive = prod.IsTaxInclusive
+			mrpPrice = prod.ComparePrice
+			if strings.TrimSpace(prod.BaseUnit) != "" {
+				unitLabel = strings.TrimSpace(prod.BaseUnit)
+			}
+
+			// Multi-unit pack billing (e.g., selling 2 Peti when 1 Peti = 12 pcs)
+			if it.UnitMode == "pack" && prod.PackSize > 0 {
+				deductQty = math.Round((it.Quantity*prod.PackSize)*1000) / 1000
+				if prod.PackPrice > 0 {
+					unitPrice = math.Round((prod.PackPrice/prod.PackSize)*100) / 100
+				}
+				if strings.TrimSpace(prod.PackUnit) != "" {
+					itemName = fmt.Sprintf("%s (%g %s)", prod.Name, it.Quantity, prod.PackUnit)
+				}
+			}
 
 			if it.CustomPrice != nil {
 				if *it.CustomPrice < 0 {
@@ -242,25 +287,53 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 			}
 		}
 
-		lineTotal := unitPrice * float64(it.Quantity)
-		lineCost := unitCost * float64(it.Quantity)
+		lineTotal := math.Round((unitPrice*deductQty)*100) / 100
+		lineCost := math.Round((unitCost*deductQty)*100) / 100
+
+		// Item-wise GST calculation (only when shop is in 'regular' GST mode)
+		var itemTax float64
+		if strings.EqualFold(shop.GSTMode, "regular") && gstRate > 0 {
+			if isTaxInclusive {
+				itemTax = math.Round((lineTotal-(lineTotal/(1.0+(gstRate/100.0))))*100) / 100
+			} else {
+				itemTax = math.Round((lineTotal*(gstRate/100.0))*100) / 100
+				lineTotal = math.Round((lineTotal+itemTax)*100) / 100
+			}
+		}
+
+		// MRP vs Selling Price savings ("You Saved Rs.X")
+		var itemSavings float64
+		if mrpPrice > unitPrice {
+			itemSavings = math.Round(((mrpPrice-unitPrice)*deductQty)*100) / 100
+		}
 
 		subtotal += lineTotal
 		totalCost += lineCost
+		totalTax += itemTax
+		totalSavings += itemSavings
 
 		billItems = append(billItems, &model.POSBillItem{
 			ProductID:   validProductID,
 			ProductName: itemName,
 			ProductSKU:  itemSKU,
-			Quantity:    it.Quantity,
+			Quantity:    deductQty,
+			UnitLabel:   unitLabel,
 			UnitPrice:   unitPrice,
 			UnitCost:    unitCost,
+			GSTRate:     gstRate,
+			HSNCode:     hsnCode,
+			TaxAmount:   itemTax,
+			MRPSavings:  itemSavings,
 			TotalPrice:  lineTotal,
 		})
 	}
 
 	subtotal = math.Round(subtotal*100) / 100
 	totalCost = math.Round(totalCost*100) / 100
+	totalTax = math.Round(totalTax*100) / 100
+	cgstAmount := math.Round((totalTax/2.0)*100) / 100
+	sgstAmount := math.Round((totalTax-cgstAmount)*100) / 100
+	totalSavings = math.Round(totalSavings*100) / 100
 
 	discount := input.DiscountAmount
 	if discount < 0 {
@@ -283,7 +356,27 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		totalAmount = 0
 	}
 
-	// Multi-Tender Split Calculation
+	tx, err := s.posRepo.BeginTx(ctx)
+	if err != nil {
+		return nil, errors.New("failed to begin transaction")
+	}
+	defer tx.Rollback(ctx)
+
+	// Redeem Store Credit Note inside the transaction if provided
+	cleanCreditCode := strings.TrimSpace(input.CreditNoteCode)
+	var creditApplied float64
+	if cleanCreditCode != "" && totalAmount > 0 {
+		creditApplied, err = s.posRepo.RedeemCreditNoteWithTx(ctx, tx, shop.ID, cleanCreditCode, totalAmount, "")
+		if err != nil {
+			return nil, err
+		}
+		totalAmount = math.Round((totalAmount-creditApplied)*100) / 100
+		if totalAmount < 0 {
+			totalAmount = 0
+		}
+	}
+
+	// Multi-Tender Split Calculation (after discount & credit note deduction)
 	var cashAmount, onlineAmount, khataAmount float64
 	cleanPhone := strings.TrimSpace(input.CustomerPhone)
 	custName := strings.TrimSpace(input.CustomerName)
@@ -323,30 +416,39 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 	}
 
 	bill := &model.POSBill{
-		ShopID:         shop.ID,
-		BillNumber:     generateBillNumber(),
-		CustomerPhone:  cleanPhone,
-		Subtotal:       subtotal,
-		DiscountAmount: discount,
-		TotalAmount:    totalAmount,
-		TotalCost:      totalCost,
-		PaymentMethod:  input.PaymentMethod,
-		CashAmount:     cashAmount,
-		OnlineAmount:   onlineAmount,
-		KhataAmount:    khataAmount,
-		Items:          billItems,
-		Shop:           shop,
+		ShopID:           shop.ID,
+		BillNumber:       generateBillNumber(),
+		IdempotencyKey:   cleanIdempKey,
+		CustomerPhone:    cleanPhone,
+		Subtotal:         subtotal,
+		DiscountAmount:   discount,
+		TaxAmount:        totalTax,
+		CGSTAmount:       cgstAmount,
+		SGSTAmount:       sgstAmount,
+		CreditNoteCode:   cleanCreditCode,
+		CreditNoteAmount: creditApplied,
+		TotalSavings:     totalSavings,
+		TotalAmount:      totalAmount,
+		TotalCost:        totalCost,
+		PaymentMethod:    input.PaymentMethod,
+		CashAmount:       cashAmount,
+		OnlineAmount:     onlineAmount,
+		KhataAmount:      khataAmount,
+		Items:            billItems,
+		Shop:             shop,
 	}
-
-	tx, err := s.posRepo.BeginTx(ctx)
-	if err != nil {
-		return nil, errors.New("failed to begin transaction")
-	}
-	defer tx.Rollback(ctx)
 
 	createdBill, pointsAwarded, pointsRedeemed, err := s.posRepo.CreateSaleWithTx(ctx, tx, bill, input.RedeemLoyaltyPoints)
 	if err != nil {
 		return nil, err
+	}
+
+	// Link redeemed credit note to the newly created bill ID
+	if creditApplied > 0 && cleanCreditCode != "" {
+		_, _ = tx.Exec(ctx,
+			`UPDATE product_returns SET redeemed_bill_id = $1 WHERE shop_id = $2 AND UPPER(TRIM(credit_note_code)) = UPPER($3)`,
+			createdBill.ID, shop.ID, cleanCreditCode,
+		)
 	}
 
 	// Atomically record customer khata debt INSIDE the transaction if khata (udhar) was used
@@ -355,7 +457,7 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		if len(createdBill.Items) > 0 {
 			var names []string
 			for _, item := range createdBill.Items {
-				names = append(names, fmt.Sprintf("%dx %s", item.Quantity, item.ProductName))
+				names = append(names, fmt.Sprintf("%.3gx %s", item.Quantity, item.ProductName))
 				if len(names) >= 4 {
 					break
 				}
@@ -414,11 +516,15 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 	}
 
 	receiptURL := fmt.Sprintf("/shops/me/pos/receipts/%s.pdf", createdBill.BillNumber)
-	whatsAppShareURL := buildWhatsAppBillURL(createdBill.CustomerPhone, shop.Name, createdBill.BillNumber, createdBill.TotalAmount, receiptURL)
+	whatsAppShareURL := buildWhatsAppBillURL(createdBill.CustomerPhone, shop.Name, shop.Slug, createdBill.BillNumber, createdBill.TotalAmount, totalSavings, receiptURL)
+	upiQRPayload := buildUPIQRPayload(shop.UPIID, shop.Name, createdBill.BillNumber, createdBill.TotalAmount)
 
 	return &dto.POSSaleResponse{
 		Bill:                  createdBill,
 		ReceiptURL:            receiptURL,
+		UPIQRPayload:          upiQRPayload,
+		CreditNoteApplied:     creditApplied,
+		TotalSavings:          totalSavings,
 		LoyaltyPointsCredited: pointsAwarded,
 		LoyaltyPointsRedeemed: pointsRedeemed,
 		LoyaltyDiscountAmount: loyaltyDiscount,
@@ -462,8 +568,23 @@ func (s *POSService) CancelPOSBill(ctx context.Context, shopOwnerUserID, billNum
 	return bill, nil
 }
 
-// buildWhatsAppBillURL creates a clickable WhatsApp Click-to-Chat URL for sending the bill receipt.
-func buildWhatsAppBillURL(customerPhone, shopName, billNumber string, totalAmount float64, receiptURL string) string {
+// buildUPIQRPayload creates a 0%-commission NPCI UPI deep-link payload for counter QR display.
+func buildUPIQRPayload(upiID, shopName, billNumber string, amount float64) string {
+	cleanUPI := strings.TrimSpace(upiID)
+	if cleanUPI == "" || amount <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(
+		"upi://pay?pa=%s&pn=%s&am=%.2f&cu=INR&tn=%s",
+		url.QueryEscape(cleanUPI),
+		url.QueryEscape(strings.TrimSpace(shopName)),
+		amount,
+		url.QueryEscape("Bill-"+billNumber),
+	)
+}
+
+// buildWhatsAppBillURL creates a clickable WhatsApp Click-to-Chat URL for sending the bill receipt and storefront link.
+func buildWhatsAppBillURL(customerPhone, shopName, shopSlug, billNumber string, totalAmount, totalSavings float64, receiptURL string) string {
 	var digits strings.Builder
 	for _, r := range customerPhone {
 		if r >= '0' && r <= '9' {
@@ -475,10 +596,19 @@ func buildWhatsAppBillURL(customerPhone, shopName, billNumber string, totalAmoun
 		phone = "91" + phone
 	}
 
-	msg := fmt.Sprintf(
-		"Namaste! Thank you for shopping at %s. Your bill #%s for Rs.%.2f is ready. You can view your receipt here: %s",
-		shopName, billNumber, totalAmount, receiptURL,
-	)
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf(
+		"Namaste! Thank you for shopping at %s. Your bill #%s for Rs.%.2f is ready.",
+		shopName, billNumber, totalAmount,
+	))
+	if totalSavings > 0 {
+		sb.WriteString(fmt.Sprintf(" Aapne is bill par Rs.%.2f bachaye!", totalSavings))
+	}
+	sb.WriteString(fmt.Sprintf(" Receipt: %s", receiptURL))
+	if cleanSlug := strings.TrimSpace(shopSlug); cleanSlug != "" {
+		sb.WriteString(fmt.Sprintf(" | Order again online: https://shopsilo.in/shop/%s", cleanSlug))
+	}
+	msg := sb.String()
 
 	if phone == "" {
 		return fmt.Sprintf("https://api.whatsapp.com/send?text=%s", url.QueryEscape(msg))
@@ -545,7 +675,7 @@ func (s *POSService) GetBillShareLink(ctx context.Context, shopOwnerUserID, bill
 	}
 
 	receiptURL := fmt.Sprintf("/shops/me/pos/receipts/%s.pdf", bill.BillNumber)
-	shareURL := buildWhatsAppBillURL(bill.CustomerPhone, shop.Name, bill.BillNumber, bill.TotalAmount, receiptURL)
+	shareURL := buildWhatsAppBillURL(bill.CustomerPhone, shop.Name, shop.Slug, bill.BillNumber, bill.TotalAmount, bill.TotalSavings, receiptURL)
 
 	return &dto.POSBillShareResponse{
 		BillNumber:       bill.BillNumber,
@@ -994,7 +1124,7 @@ func (s *POSService) ParseParchi(ctx context.Context, shopOwnerUserID string, re
 
 		readyCartItems = append(readyCartItems, dto.POSSaleItemRequest{
 			ProductID: bestMatch.ID,
-			Quantity:  j.qty,
+			Quantity:  float64(j.qty),
 		})
 	}
 

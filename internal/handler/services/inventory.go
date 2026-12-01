@@ -44,7 +44,7 @@ func (s *InventoryService) AdjustStock(ctx context.Context, shopOwnerUserID stri
 		return nil, err
 	}
 
-	inv, err := s.productRepo.AdjustInventoryStock(ctx, shop.ID, input.ProductID, input.Adjustment, input.LowStockThreshold)
+	inv, err := s.productRepo.AdjustInventoryStockEx(ctx, shop.ID, input.ProductID, input.Adjustment, input.UnitMode, input.LowStockThreshold, input.SaveDefaultReorderPacks)
 	if err != nil {
 		if errors.Is(err, repository.ErrProductNotFound) {
 			return nil, errors.New("product not found in your shop")
@@ -155,9 +155,13 @@ func (s *InventoryService) GenerateCustomProcurementPDF(ctx context.Context, sho
 	if len(req.Items) == 0 && shop != nil {
 		lowStockItems, _ := s.productRepo.GetLowStockProducts(ctx, shop.ID)
 		for _, l := range lowStockItems {
+			qtyText := fmt.Sprintf("%d units (Reorder)", l.SuggestedReorderQty)
+			if l.SuggestedPackDisplay != "" {
+				qtyText = l.SuggestedPackDisplay
+			}
 			req.Items = append(req.Items, dto.ProcurementPDFItem{
 				Name:  l.Name,
-				Qty:   fmt.Sprintf("%d units (Reorder)", l.SuggestedReorderQty),
+				Qty:   qtyText,
 				Notes: fmt.Sprintf("In Stock: %d", l.CurrentStock),
 			})
 		}
@@ -223,7 +227,11 @@ func (s *InventoryService) GenerateSupplierReorderWhatsApp(ctx context.Context, 
 		sb.WriteString("Sabhi items currently stock me hain. Koi reorder required nahi hai.")
 	} else {
 		for i, item := range items {
-			sb.WriteString(fmt.Sprintf("%d. %s (SKU: %s)\n   Required Qty: %d\n", i+1, item.Name, item.SKU, item.SuggestedReorderQty))
+			qtyStr := fmt.Sprintf("%d", item.SuggestedReorderQty)
+			if item.SuggestedPackDisplay != "" {
+				qtyStr = item.SuggestedPackDisplay
+			}
+			sb.WriteString(fmt.Sprintf("%d. %s (SKU: %s)\n   Required Qty: %s\n", i+1, item.Name, item.SKU, qtyStr))
 		}
 		sb.WriteString("\nKripya bill aur delivery time confirm karein. Dhanyawad!")
 	}
@@ -293,5 +301,25 @@ func (s *InventoryService) GetDemandWatchlist(ctx context.Context, shopOwnerUser
 		TotalDemandItems:      len(items),
 		TotalWaitingCustomers: totalWaiting,
 		Items:                 items,
+	}, nil
+}
+
+// GetMissingCostProducts returns active products with missing wholesale cost_price so owners can fix profit accuracy.
+func (s *InventoryService) GetMissingCostProducts(ctx context.Context, shopOwnerUserID string) (*dto.MissingCostProductsResponse, error) {
+	shop, err := s.shopRepo.FindByUserID(ctx, shopOwnerUserID)
+	if err != nil {
+		if errors.Is(err, repository.ErrShopNotFound) {
+			return nil, ErrShopNotFound
+		}
+		return nil, err
+	}
+
+	items, err := s.productRepo.GetMissingCostProducts(ctx, shop.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &dto.MissingCostProductsResponse{
+		TotalMissingCost: len(items),
+		Items:            items,
 	}, nil
 }
