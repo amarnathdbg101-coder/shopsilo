@@ -251,8 +251,11 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 		return nil, 0, 0, err
 	}
 
-	// 4. FEFO Batch Deduction: if any item has active expiry-tracked batches, deduct earliest-expiring lots first
+	// 4. FEFO Batch Deduction: only run when the product actually has track_expiry enabled
 	for _, item := range bill.Items {
+		if !item.TrackExpiry {
+			continue
+		}
 		trimmedPID := strings.TrimSpace(item.ProductID)
 		if trimmedPID != "" && !strings.HasPrefix(trimmedPID, "custom_") && item.Quantity > 0 {
 			if err := deductBatchesFEFOWithTx(ctx, tx, bill.ShopID, trimmedPID, int(math.Ceil(item.Quantity))); err != nil {

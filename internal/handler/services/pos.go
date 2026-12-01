@@ -228,6 +228,7 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		var hsnCode string
 		isTaxInclusive := true
 		var mrpPrice float64
+		var trackExpiry bool
 
 		if isCustom {
 			itemName = strings.TrimSpace(it.Name)
@@ -258,6 +259,7 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 			hsnCode = prod.HSNCode
 			isTaxInclusive = prod.IsTaxInclusive
 			mrpPrice = prod.ComparePrice
+			trackExpiry = prod.TrackExpiry
 			if strings.TrimSpace(prod.BaseUnit) != "" {
 				unitLabel = strings.TrimSpace(prod.BaseUnit)
 			}
@@ -325,6 +327,7 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 			TaxAmount:   itemTax,
 			MRPSavings:  itemSavings,
 			TotalPrice:  lineTotal,
+			TrackExpiry: trackExpiry,
 		})
 	}
 
@@ -488,32 +491,34 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		return nil, errors.New("failed to commit sale transaction")
 	}
 
-	InvalidateAnalyticsCache(shop.ID)
+	go func(sID, sSlug string, b *model.POSBill, kAmt float64) {
+		InvalidateAnalyticsCache(sID)
 
-	wsHub := GetWebSocketHub(nil)
-	wsHub.BroadcastToShop(shop.ID, "POS_SALE_COMPLETED", map[string]interface{}{
-		"shop_id":        shop.ID,
-		"bill_number":    createdBill.BillNumber,
-		"total_amount":   createdBill.TotalAmount,
-		"payment_method": createdBill.PaymentMethod,
-		"customer_phone": createdBill.CustomerPhone,
-		"bill":           createdBill,
-	})
-	if khataAmount > 0 {
-		wsHub.BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
-			"customer_phone": createdBill.CustomerPhone,
-			"delta":          khataAmount,
+		wsHub := GetWebSocketHub(nil)
+		wsHub.BroadcastToShop(sID, "POS_SALE_COMPLETED", map[string]interface{}{
+			"shop_id":        sID,
+			"bill_number":    b.BillNumber,
+			"total_amount":   b.TotalAmount,
+			"payment_method": b.PaymentMethod,
+			"customer_phone": b.CustomerPhone,
+			"bill":           b,
 		})
-	}
-	for _, itm := range createdBill.Items {
-		if !strings.HasPrefix(itm.ProductID, "custom_") && itm.ProductID != "" {
-			wsHub.BroadcastToShopAndStorefront(shop.ID, shop.Slug, "STOCK_CHANGED", map[string]interface{}{
-				"product_id": itm.ProductID,
-				"shop_id":    shop.ID,
-				"stock":      itm.RemainingStock,
+		if kAmt > 0 {
+			wsHub.BroadcastToShop(sID, "KHATA_MUTATED", map[string]interface{}{
+				"customer_phone": b.CustomerPhone,
+				"delta":          kAmt,
 			})
 		}
-	}
+		for _, itm := range b.Items {
+			if !strings.HasPrefix(itm.ProductID, "custom_") && itm.ProductID != "" {
+				wsHub.BroadcastToShopAndStorefront(sID, sSlug, "STOCK_CHANGED", map[string]interface{}{
+					"product_id": itm.ProductID,
+					"shop_id":    sID,
+					"stock":      itm.RemainingStock,
+				})
+			}
+		}
+	}(shop.ID, shop.Slug, createdBill, khataAmount)
 
 	receiptURL := fmt.Sprintf("/shops/me/pos/receipts/%s.pdf", createdBill.BillNumber)
 	whatsAppShareURL := buildWhatsAppBillURL(createdBill.CustomerPhone, shop.Name, shop.Slug, createdBill.BillNumber, createdBill.TotalAmount, totalSavings, receiptURL)

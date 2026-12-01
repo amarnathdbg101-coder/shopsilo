@@ -51,6 +51,7 @@ type POSBillItem struct {
 	MRPSavings       float64 `json:"mrp_savings,omitempty"`
 	TotalPrice       float64 `json:"total_price"`
 	RemainingStock   float64 `json:"remaining_stock,omitempty"`
+	TrackExpiry      bool    `json:"-"`
 }
 
 type DailySalesSummary struct {
