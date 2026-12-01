@@ -213,16 +213,39 @@ func (s *ProductService) CreateProduct(ctx context.Context, userID string, input
 	}
 	attrs["is_price_public"] = isPricePublic
 
+	isTaxInclusive := true
+	if input.IsTaxInclusive != nil {
+		isTaxInclusive = *input.IsTaxInclusive
+	}
+	baseUnit := strings.TrimSpace(input.BaseUnit)
+	if baseUnit == "" {
+		baseUnit = "pcs"
+	}
+	packSize := input.PackSize
+	if packSize <= 0 {
+		packSize = 1
+	}
+
 	product := &model.Product{
-		ShopID:            shop.ID,
-		Name:              strings.TrimSpace(input.Name),
-		Slug:              slug,
-		Description:       strings.TrimSpace(input.Description),
-		SKU:               sku,
-		Price:             input.Price,
-		CostPrice:         input.CostPrice,
-		ComparePrice:      input.ComparePrice,
-		IsPricePublic:     isPricePublic,
+		ShopID:              shop.ID,
+		Name:                strings.TrimSpace(input.Name),
+		Slug:                slug,
+		Description:         strings.TrimSpace(input.Description),
+		SKU:                 sku,
+		Price:               input.Price,
+		CostPrice:           input.CostPrice,
+		ComparePrice:        input.ComparePrice,
+		IsPricePublic:       isPricePublic,
+		GSTRate:             input.GSTRate,
+		HSNCode:             strings.TrimSpace(input.HSNCode),
+		IsTaxInclusive:      isTaxInclusive,
+		BaseUnit:            baseUnit,
+		PackUnit:            strings.TrimSpace(input.PackUnit),
+		PackSize:            packSize,
+		PackPrice:           input.PackPrice,
+		DefaultReorderPacks: input.DefaultReorderPacks,
+		TrackExpiry:         input.TrackExpiry,
+		IsQuickPOS:          input.IsQuickPOS,
 		CategoryID:        categoryID,
 		Images:            images,
 		Weight:            input.Weight,
@@ -377,6 +400,36 @@ func (s *ProductService) UpdateProduct(ctx context.Context, userID, productID st
 	}
 	if input.CostPrice != nil {
 		existing.CostPrice = *input.CostPrice
+	}
+	if input.GSTRate != nil {
+		existing.GSTRate = *input.GSTRate
+	}
+	if input.HSNCode != nil {
+		existing.HSNCode = strings.TrimSpace(*input.HSNCode)
+	}
+	if input.IsTaxInclusive != nil {
+		existing.IsTaxInclusive = *input.IsTaxInclusive
+	}
+	if input.BaseUnit != nil && strings.TrimSpace(*input.BaseUnit) != "" {
+		existing.BaseUnit = strings.TrimSpace(*input.BaseUnit)
+	}
+	if input.PackUnit != nil {
+		existing.PackUnit = strings.TrimSpace(*input.PackUnit)
+	}
+	if input.PackSize != nil && *input.PackSize > 0 {
+		existing.PackSize = *input.PackSize
+	}
+	if input.PackPrice != nil {
+		existing.PackPrice = *input.PackPrice
+	}
+	if input.DefaultReorderPacks != nil {
+		existing.DefaultReorderPacks = *input.DefaultReorderPacks
+	}
+	if input.TrackExpiry != nil {
+		existing.TrackExpiry = *input.TrackExpiry
+	}
+	if input.IsQuickPOS != nil {
+		existing.IsQuickPOS = *input.IsQuickPOS
 	}
 	if input.IsPricePublic != nil {
 		existing.IsPricePublic = *input.IsPricePublic

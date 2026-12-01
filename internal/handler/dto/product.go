@@ -21,30 +21,50 @@ type CreateProductRequest struct {
 	Weight            float64                `json:"weight,omitempty" validate:"omitempty,gte=0"`
 	IsActive          bool                   `json:"is_active"`
 	IsFeatured        bool                   `json:"is_featured"`
-	IsPricePublic     *bool                  `json:"is_price_public,omitempty"`
-	Tags              []string               `json:"tags,omitempty"`
-	Attributes        map[string]interface{} `json:"attributes,omitempty"` // Brand, Model, Size, Color, Gender, Season, etc.
+	IsPricePublic       *bool                  `json:"is_price_public,omitempty"`
+	GSTRate             float64                `json:"gst_rate,omitempty" validate:"omitempty,gte=0,lte=100"`
+	HSNCode             string                 `json:"hsn_code,omitempty" validate:"omitempty,max=32"`
+	IsTaxInclusive      *bool                  `json:"is_tax_inclusive,omitempty"`
+	BaseUnit            string                 `json:"base_unit,omitempty" validate:"omitempty,max=20"`
+	PackUnit            string                 `json:"pack_unit,omitempty" validate:"omitempty,max=30"`
+	PackSize            float64                `json:"pack_size,omitempty" validate:"omitempty,gte=0"`
+	PackPrice           float64                `json:"pack_price,omitempty" validate:"omitempty,gte=0"`
+	DefaultReorderPacks float64                `json:"default_reorder_packs,omitempty" validate:"omitempty,gte=0"`
+	TrackExpiry         bool                   `json:"track_expiry,omitempty"`
+	IsQuickPOS          bool                   `json:"is_quick_pos,omitempty"`
+	Tags                []string               `json:"tags,omitempty"`
+	Attributes          map[string]interface{} `json:"attributes,omitempty"` // Brand, Model, Size, Color, Gender, Season, etc.
 }
 
 type UpdateProductRequest struct {
-	Name              *string                 `json:"name,omitempty" validate:"omitempty,min=2,max=200"`
-	Description       *string                 `json:"description,omitempty"`
-	SKU               *string                 `json:"sku,omitempty" validate:"omitempty,min=2,max=100"`
-	Price             *float64                `json:"price,omitempty" validate:"omitempty,gt=0"`
-	CostPrice         *float64                `json:"cost_price,omitempty" validate:"omitempty,gte=0"`
-	ComparePrice      *float64                `json:"compare_price,omitempty" validate:"omitempty,gte=0"`
-	MRP               *float64                `json:"mrp,omitempty" validate:"omitempty,gte=0"`
-	CategoryID        *string                 `json:"category_id,omitempty"`
-	StockQuantity     *int                    `json:"stock_quantity,omitempty" validate:"omitempty,gte=0"`
-	MinStock          *int                    `json:"min_stock,omitempty" validate:"omitempty,gte=0"`
-	LowStockThreshold *int                    `json:"low_stock_threshold,omitempty" validate:"omitempty,gte=0"`
-	Images            *[]string               `json:"images,omitempty" validate:"omitempty,max=10"` // Max 4 images
-	Weight            *float64                `json:"weight,omitempty" validate:"omitempty,gte=0"`
-	IsActive          *bool                   `json:"is_active,omitempty"`
-	IsFeatured        *bool                   `json:"is_featured,omitempty"`
-	IsPricePublic     *bool                   `json:"is_price_public,omitempty"`
-	Tags              *[]string               `json:"tags,omitempty"`
-	Attributes        *map[string]interface{} `json:"attributes,omitempty"` // Dynamic JSONB attributes
+	Name                *string                 `json:"name,omitempty" validate:"omitempty,min=2,max=200"`
+	Description         *string                 `json:"description,omitempty"`
+	SKU                 *string                 `json:"sku,omitempty" validate:"omitempty,min=2,max=100"`
+	Price               *float64                `json:"price,omitempty" validate:"omitempty,gt=0"`
+	CostPrice           *float64                `json:"cost_price,omitempty" validate:"omitempty,gte=0"`
+	ComparePrice        *float64                `json:"compare_price,omitempty" validate:"omitempty,gte=0"`
+	MRP                 *float64                `json:"mrp,omitempty" validate:"omitempty,gte=0"`
+	CategoryID          *string                 `json:"category_id,omitempty"`
+	StockQuantity       *int                    `json:"stock_quantity,omitempty" validate:"omitempty,gte=0"`
+	MinStock            *int                    `json:"min_stock,omitempty" validate:"omitempty,gte=0"`
+	LowStockThreshold   *int                    `json:"low_stock_threshold,omitempty" validate:"omitempty,gte=0"`
+	Images              *[]string               `json:"images,omitempty" validate:"omitempty,max=10"` // Max 4 images
+	Weight              *float64                `json:"weight,omitempty" validate:"omitempty,gte=0"`
+	IsActive            *bool                   `json:"is_active,omitempty"`
+	IsFeatured          *bool                   `json:"is_featured,omitempty"`
+	IsPricePublic       *bool                   `json:"is_price_public,omitempty"`
+	GSTRate             *float64                `json:"gst_rate,omitempty" validate:"omitempty,gte=0,lte=100"`
+	HSNCode             *string                 `json:"hsn_code,omitempty" validate:"omitempty,max=32"`
+	IsTaxInclusive      *bool                   `json:"is_tax_inclusive,omitempty"`
+	BaseUnit            *string                 `json:"base_unit,omitempty" validate:"omitempty,max=20"`
+	PackUnit            *string                 `json:"pack_unit,omitempty" validate:"omitempty,max=30"`
+	PackSize            *float64                `json:"pack_size,omitempty" validate:"omitempty,gte=0"`
+	PackPrice           *float64                `json:"pack_price,omitempty" validate:"omitempty,gte=0"`
+	DefaultReorderPacks *float64                `json:"default_reorder_packs,omitempty" validate:"omitempty,gte=0"`
+	TrackExpiry         *bool                   `json:"track_expiry,omitempty"`
+	IsQuickPOS          *bool                   `json:"is_quick_pos,omitempty"`
+	Tags                *[]string               `json:"tags,omitempty"`
+	Attributes          *map[string]interface{} `json:"attributes,omitempty"` // Dynamic JSONB attributes
 }
 
 type ProductFilter struct {

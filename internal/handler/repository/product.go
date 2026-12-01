@@ -263,16 +263,30 @@ func (r *ProductRepo) Create(ctx context.Context, p *model.Product, initialStock
 		}
 	}
 
+	baseUnit := strings.TrimSpace(p.BaseUnit)
+	if baseUnit == "" {
+		baseUnit = "pcs"
+	}
+	packSize := p.PackSize
+	if packSize <= 0 {
+		packSize = 1
+	}
+
 	query := `
 		INSERT INTO products (
 			shop_id, name, slug, description, sku, price, cost_price, compare_price,
-			category_id, images, weight, is_active, is_featured, tags, attributes, is_price_public
+			category_id, images, weight, is_active, is_featured, tags, attributes, is_price_public,
+			gst_rate, hsn_code, is_tax_inclusive, base_unit, pack_unit, pack_size, pack_price, default_reorder_packs, track_expiry, is_quick_pos
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15::jsonb, $16
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15::jsonb, $16,
+			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26
 		)
 		RETURNING id, shop_id, name, slug, COALESCE(description, ''), sku, price, COALESCE(cost_price, 0), COALESCE(compare_price, 0),
 		          COALESCE(category_id::text, ''), images, COALESCE(weight, 0), is_active, is_featured, COALESCE(tags, '{}'), COALESCE(attributes, '{}'::jsonb), created_at, updated_at,
-		          COALESCE(is_price_public, true)
+		          COALESCE(is_price_public, true),
+		          COALESCE(gst_rate, 0)::float8, COALESCE(hsn_code, ''), COALESCE(is_tax_inclusive, true),
+		          COALESCE(base_unit, 'pcs'), COALESCE(pack_unit, ''), COALESCE(pack_size, 1)::float8, COALESCE(pack_price, 0)::float8,
+		          COALESCE(default_reorder_packs, 0)::float8, COALESCE(track_expiry, false), COALESCE(is_quick_pos, false)
 	`
 
 	created := &model.Product{}
@@ -297,6 +311,16 @@ func (r *ProductRepo) Create(ctx context.Context, p *model.Product, initialStock
 		p.Tags,
 		string(attributesJSON),
 		p.IsPricePublic,
+		p.GSTRate,
+		strings.TrimSpace(p.HSNCode),
+		p.IsTaxInclusive,
+		baseUnit,
+		strings.TrimSpace(p.PackUnit),
+		packSize,
+		p.PackPrice,
+		p.DefaultReorderPacks,
+		p.TrackExpiry,
+		p.IsQuickPOS,
 	).Scan(
 		&created.ID,
 		&created.ShopID,
@@ -317,6 +341,16 @@ func (r *ProductRepo) Create(ctx context.Context, p *model.Product, initialStock
 		&created.CreatedAt,
 		&created.UpdatedAt,
 		&created.IsPricePublic,
+		&created.GSTRate,
+		&created.HSNCode,
+		&created.IsTaxInclusive,
+		&created.BaseUnit,
+		&created.PackUnit,
+		&created.PackSize,
+		&created.PackPrice,
+		&created.DefaultReorderPacks,
+		&created.TrackExpiry,
+		&created.IsQuickPOS,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -426,7 +460,10 @@ func (r *ProductRepo) FindByID(ctx context.Context, id string) (*model.Product, 
 		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(s.name, ''), COALESCE(s.slug, ''), COALESCE(s.phone, ''), COALESCE(s.address, ''), COALESCE(s.city, ''),
 		       s.latitude, s.longitude, COALESCE(c.name, ''),
-		       COALESCE(p.is_price_public, true)
+		       COALESCE(p.is_price_public, true),
+		       COALESCE(p.gst_rate, 0)::float8, COALESCE(p.hsn_code, ''), COALESCE(p.is_tax_inclusive, true),
+		       COALESCE(p.base_unit, 'pcs'), COALESCE(p.pack_unit, ''), COALESCE(p.pack_size, 1)::float8, COALESCE(p.pack_price, 0)::float8,
+		       COALESCE(p.default_reorder_packs, 0)::float8, COALESCE(p.track_expiry, false), COALESCE(p.is_quick_pos, false)
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		LEFT JOIN shops s ON s.id = p.shop_id
@@ -469,6 +506,16 @@ func (r *ProductRepo) FindByID(ctx context.Context, id string) (*model.Product, 
 		&p.ShopLongitude,
 		&p.CategoryName,
 		&p.IsPricePublic,
+		&p.GSTRate,
+		&p.HSNCode,
+		&p.IsTaxInclusive,
+		&p.BaseUnit,
+		&p.PackUnit,
+		&p.PackSize,
+		&p.PackPrice,
+		&p.DefaultReorderPacks,
+		&p.TrackExpiry,
+		&p.IsQuickPOS,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -606,7 +653,10 @@ func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*model.Produ
 		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(s.name, ''), COALESCE(s.slug, ''), COALESCE(s.phone, ''), COALESCE(s.address, ''), COALESCE(s.city, ''),
 		       s.latitude, s.longitude, COALESCE(c.name, ''),
-		       COALESCE(p.is_price_public, true)
+		       COALESCE(p.is_price_public, true),
+		       COALESCE(p.gst_rate, 0)::float8, COALESCE(p.hsn_code, ''), COALESCE(p.is_tax_inclusive, true),
+		       COALESCE(p.base_unit, 'pcs'), COALESCE(p.pack_unit, ''), COALESCE(p.pack_size, 1)::float8, COALESCE(p.pack_price, 0)::float8,
+		       COALESCE(p.default_reorder_packs, 0)::float8, COALESCE(p.track_expiry, false), COALESCE(p.is_quick_pos, false)
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		LEFT JOIN shops s ON s.id = p.shop_id
@@ -649,6 +699,16 @@ func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*model.Produ
 		&p.ShopLongitude,
 		&p.CategoryName,
 		&p.IsPricePublic,
+		&p.GSTRate,
+		&p.HSNCode,
+		&p.IsTaxInclusive,
+		&p.BaseUnit,
+		&p.PackUnit,
+		&p.PackSize,
+		&p.PackPrice,
+		&p.DefaultReorderPacks,
+		&p.TrackExpiry,
+		&p.IsQuickPOS,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1074,7 +1134,10 @@ func (r *ProductRepo) FindAll(ctx context.Context, filter dto.ProductFilter) ([]
 		       FLOOR(COALESCE(i.quantity, 0))::int, FLOOR(COALESCE(i.reserved_quantity, 0))::int, FLOOR(COALESCE(i.low_stock_threshold, 1))::int,
 		       COALESCE(s.name, ''), COALESCE(s.slug, ''), COALESCE(s.phone, ''), COALESCE(s.address, ''), COALESCE(s.city, ''),
 		       s.latitude, s.longitude, COALESCE(c.name, ''),
-		       COALESCE(p.is_price_public, true)
+		       COALESCE(p.is_price_public, true),
+		       COALESCE(p.gst_rate, 0)::float8, COALESCE(p.hsn_code, ''), COALESCE(p.is_tax_inclusive, true),
+		       COALESCE(p.base_unit, 'pcs'), COALESCE(p.pack_unit, ''), COALESCE(p.pack_size, 1)::float8, COALESCE(p.pack_price, 0)::float8,
+		       COALESCE(p.default_reorder_packs, 0)::float8, COALESCE(p.track_expiry, false), COALESCE(p.is_quick_pos, false)
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		LEFT JOIN shops s ON s.id = p.shop_id
@@ -1131,6 +1194,16 @@ func (r *ProductRepo) FindAll(ctx context.Context, filter dto.ProductFilter) ([]
 			&p.ShopLongitude,
 			&p.CategoryName,
 			&p.IsPricePublic,
+			&p.GSTRate,
+			&p.HSNCode,
+			&p.IsTaxInclusive,
+			&p.BaseUnit,
+			&p.PackUnit,
+			&p.PackSize,
+			&p.PackPrice,
+			&p.DefaultReorderPacks,
+			&p.TrackExpiry,
+			&p.IsQuickPOS,
 		)
 		if err != nil {
 			r.logger.Error("failed to scan product row", zap.Error(err))
@@ -1208,15 +1281,31 @@ func (r *ProductRepo) Update(ctx context.Context, p *model.Product, stock *int) 
 		}
 	}
 
+	baseUnit := strings.TrimSpace(p.BaseUnit)
+	if baseUnit == "" {
+		baseUnit = "pcs"
+	}
+	packSize := p.PackSize
+	if packSize <= 0 {
+		packSize = 1
+	}
+
 	query := `
 		UPDATE products
 		SET name = $1, slug = $2, description = $3, sku = $4, price = $5, cost_price = $6, compare_price = $7,
 		    category_id = $8, images = $9::jsonb, weight = $10, is_active = $11, is_featured = $12, tags = $13, attributes = $14::jsonb,
-		    is_price_public = $15, updated_at = NOW()
-		WHERE id = $16 AND shop_id = $17
+		    is_price_public = $15,
+		    gst_rate = $16, hsn_code = $17, is_tax_inclusive = $18, base_unit = $19,
+		    pack_unit = $20, pack_size = $21, pack_price = $22, default_reorder_packs = $23,
+		    track_expiry = $24, is_quick_pos = $25,
+		    updated_at = NOW()
+		WHERE id = $26 AND shop_id = $27
 		RETURNING id, shop_id, name, slug, COALESCE(description, ''), sku, price, COALESCE(cost_price, 0), COALESCE(compare_price, 0),
 		          COALESCE(category_id::text, ''), images, COALESCE(weight, 0), is_active, is_featured, COALESCE(tags, '{}'), COALESCE(attributes, '{}'::jsonb), created_at, updated_at,
-		          COALESCE(is_price_public, true)
+		          COALESCE(is_price_public, true),
+		          COALESCE(gst_rate, 0)::float8, COALESCE(hsn_code, ''), COALESCE(is_tax_inclusive, true),
+		          COALESCE(base_unit, 'pcs'), COALESCE(pack_unit, ''), COALESCE(pack_size, 1)::float8, COALESCE(pack_price, 0)::float8,
+		          COALESCE(default_reorder_packs, 0)::float8, COALESCE(track_expiry, false), COALESCE(is_quick_pos, false)
 	`
 	updated := &model.Product{}
 	var imagesBytes, attributesBytes []byte
@@ -1239,6 +1328,16 @@ func (r *ProductRepo) Update(ctx context.Context, p *model.Product, stock *int) 
 		p.Tags,
 		string(attributesJSON),
 		p.IsPricePublic,
+		p.GSTRate,
+		strings.TrimSpace(p.HSNCode),
+		p.IsTaxInclusive,
+		baseUnit,
+		strings.TrimSpace(p.PackUnit),
+		packSize,
+		p.PackPrice,
+		p.DefaultReorderPacks,
+		p.TrackExpiry,
+		p.IsQuickPOS,
 		p.ID,
 		p.ShopID,
 	).Scan(
@@ -1261,6 +1360,16 @@ func (r *ProductRepo) Update(ctx context.Context, p *model.Product, stock *int) 
 		&updated.CreatedAt,
 		&updated.UpdatedAt,
 		&updated.IsPricePublic,
+		&updated.GSTRate,
+		&updated.HSNCode,
+		&updated.IsTaxInclusive,
+		&updated.BaseUnit,
+		&updated.PackUnit,
+		&updated.PackSize,
+		&updated.PackPrice,
+		&updated.DefaultReorderPacks,
+		&updated.TrackExpiry,
+		&updated.IsQuickPOS,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
