@@ -119,7 +119,7 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 	if cleanPhone != "" {
 		var uid string
 		var currentPoints int
-		userQuery := `SELECT id, COALESCE(loyalty_points, 0) FROM users WHERE phone = $1 OR email = $1 LIMIT 1`
+		userQuery := `SELECT id, COALESCE(loyalty_points, 0) FROM users WHERE phone = $1 OR email = $1 LIMIT 1 FOR UPDATE`
 		if err := tx.QueryRow(ctx, userQuery, cleanPhone).Scan(&uid, &currentPoints); err == nil && uid != "" {
 			customerUserID = &uid
 			bill.CustomerUserID = &uid
@@ -132,14 +132,18 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 					actualPointsRedeemed = pointsToRedeem
 				}
 				if actualPointsRedeemed > 0 {
-					_, _ = tx.Exec(ctx, `UPDATE users SET loyalty_points = loyalty_points - $1 WHERE id = $2`, actualPointsRedeemed, uid)
+					if _, err := tx.Exec(ctx, `UPDATE users SET loyalty_points = loyalty_points - $1 WHERE id = $2 AND loyalty_points >= $1`, actualPointsRedeemed, uid); err != nil {
+						return nil, 0, 0, fmt.Errorf("failed to redeem loyalty points: %w", err)
+					}
 				}
 			}
 
 			// 1 point awarded per Rs 20 spent
 			pointsAwarded = int(bill.TotalAmount / 20)
 			if pointsAwarded > 0 {
-				_, _ = tx.Exec(ctx, `UPDATE users SET loyalty_points = loyalty_points + $1 WHERE id = $2`, pointsAwarded, uid)
+				if _, err := tx.Exec(ctx, `UPDATE users SET loyalty_points = loyalty_points + $1 WHERE id = $2`, pointsAwarded, uid); err != nil {
+					return nil, 0, 0, fmt.Errorf("failed to award loyalty points: %w", err)
+				}
 			}
 		}
 	}
@@ -204,8 +208,8 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 	`
 	stockDeductQuery := `
 		UPDATE inventory
-		SET quantity = GREATEST(0, quantity - $1), updated_at = NOW()
-		WHERE product_id = $2
+		SET quantity = quantity - $1::numeric(10,3), updated_at = NOW()
+		WHERE product_id = $2 AND (quantity - reserved_quantity) >= $1::numeric(10,3)
 		RETURNING quantity::float8
 	`
 
@@ -222,9 +226,13 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 		if unitLabel == "" {
 			unitLabel = "pcs"
 		}
-		batch.Queue(itemInsertQuery, item.BillID, pidParam, item.ProductName, item.ProductSKU, item.Quantity, unitLabel, item.UnitPrice, item.UnitCost, item.GSTRate, item.HSNCode, item.TaxAmount, item.MRPSavings, item.TotalPrice)
+		deductQty := math.Round(item.Quantity*1000) / 1000
+		if pidParam != nil && deductQty <= 0 {
+			return nil, 0, 0, fmt.Errorf("invalid quantity %.3g for '%s'", item.Quantity, item.ProductName)
+		}
+		batch.Queue(itemInsertQuery, item.BillID, pidParam, item.ProductName, item.ProductSKU, deductQty, unitLabel, item.UnitPrice, item.UnitCost, item.GSTRate, item.HSNCode, item.TaxAmount, item.MRPSavings, item.TotalPrice)
 		if pidParam != nil {
-			batch.Queue(stockDeductQuery, item.Quantity, pidParam)
+			batch.Queue(stockDeductQuery, deductQty, pidParam)
 		}
 	}
 
@@ -241,6 +249,15 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 			var remStock float64
 			if err := br.QueryRow().Scan(&remStock); err != nil {
 				_ = br.Close()
+				if errors.Is(err, pgx.ErrNoRows) {
+					var availStock float64
+					_ = tx.QueryRow(ctx, `SELECT GREATEST(0, COALESCE(quantity, 0) - COALESCE(reserved_quantity, 0))::float8 FROM inventory WHERE product_id = $1`, trimmedPID).Scan(&availStock)
+					unitLabel := strings.TrimSpace(item.UnitLabel)
+					if unitLabel == "" {
+						unitLabel = "pcs"
+					}
+					return nil, 0, 0, fmt.Errorf("%w: '%s' (requested %.3g %s, available %.3g %s)", ErrInsufficientStock, item.ProductName, item.Quantity, unitLabel, availStock, unitLabel)
+				}
 				r.logger.Error("failed to deduct inventory on pos sale in batch", zap.Error(err), zap.String("product_id", item.ProductID))
 				return nil, 0, 0, err
 			}
@@ -317,9 +334,13 @@ func deductBatchesFEFOWithTx(ctx context.Context, tx pgx.Tx, shopID, productID s
 			newStatus = "SOLD_OUT"
 		}
 		if newStatus != "" {
-			_, _ = tx.Exec(ctx, `UPDATE product_batches SET quantity = $1, status = $2, updated_at = NOW() WHERE id = $3`, newQty, newStatus, l.id)
+			if _, err := tx.Exec(ctx, `UPDATE product_batches SET quantity = $1, status = $2, updated_at = NOW() WHERE id = $3`, newQty, newStatus, l.id); err != nil {
+				return err
+			}
 		} else {
-			_, _ = tx.Exec(ctx, `UPDATE product_batches SET quantity = $1, updated_at = NOW() WHERE id = $2`, newQty, l.id)
+			if _, err := tx.Exec(ctx, `UPDATE product_batches SET quantity = $1, updated_at = NOW() WHERE id = $2`, newQty, l.id); err != nil {
+				return err
+			}
 		}
 		remaining -= take
 	}
@@ -536,9 +557,9 @@ func (r *POSRepo) CancelBill(ctx context.Context, shopID, billNumber, reason str
 		return fmt.Errorf("failed to mark bill as cancelled: %w", err)
 	}
 
-	// 3. Fetch bill items & restock inventory
+	// 3. Fetch bill items & restock only unreturned inventory
 	itemsQuery := `
-		SELECT product_id, quantity
+		SELECT product_id, GREATEST(0, quantity - COALESCE(returned_quantity, 0))::float8
 		FROM pos_bill_items
 		WHERE bill_id = $1 AND product_id IS NOT NULL
 	`
@@ -555,7 +576,7 @@ func (r *POSRepo) CancelBill(ctx context.Context, shopID, billNumber, reason str
 	for rows.Next() {
 		var pid string
 		var qty float64
-		if err := rows.Scan(&pid, &qty); err == nil && pid != "" && !strings.HasPrefix(pid, "custom_") {
+		if err := rows.Scan(&pid, &qty); err == nil && pid != "" && !strings.HasPrefix(pid, "custom_") && qty > 0 {
 			itemsToRestock = append(itemsToRestock, restockItem{productID: pid, quantity: qty})
 		}
 	}
@@ -564,11 +585,12 @@ func (r *POSRepo) CancelBill(ctx context.Context, shopID, billNumber, reason str
 	for _, item := range itemsToRestock {
 		restockQuery := `
 			UPDATE inventory
-			SET quantity = quantity + $1, updated_at = NOW()
+			SET quantity = quantity + $1::numeric(10,3), updated_at = NOW()
 			WHERE product_id = $2
 		`
 		if _, err := tx.Exec(ctx, restockQuery, item.quantity, item.productID); err != nil {
 			r.logger.Error("failed to restock inventory on bill cancellation", zap.Error(err), zap.String("product_id", item.productID))
+			return fmt.Errorf("failed to restock inventory for product %s: %w", item.productID, err)
 		}
 	}
 
@@ -583,7 +605,9 @@ func (r *POSRepo) CancelBill(ctx context.Context, shopID, billNumber, reason str
 			SET total_credit = GREATEST(0, total_credit - $1), updated_at = NOW()
 			WHERE shop_id = $2 AND (customer_phone = $3 OR customer_mobile = $3)
 		`
-		_, _ = tx.Exec(ctx, khataAdjustQuery, deductKhata, shopID, customerPhone)
+		if _, err := tx.Exec(ctx, khataAdjustQuery, deductKhata, shopID, customerPhone); err != nil {
+			return fmt.Errorf("failed to adjust khata on bill cancellation: %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -1369,49 +1393,67 @@ func (r *POSRepo) ProcessPOSReturnWithTx(ctx context.Context, tx pgx.Tx, shopID,
 }
 
 func (r *POSRepo) CancelBillWithTx(ctx context.Context, tx pgx.Tx, shopID, billNumber, reason string) (*model.POSBill, error) {
-	bill, err := r.GetBillByNumber(ctx, billNumber)
+	bill, err := r.getBillByNumberWithQuerier(ctx, tx, billNumber, true)
 	if err != nil {
 		return nil, fmt.Errorf("bill '%s' not found", billNumber)
 	}
 	if bill.ShopID != shopID {
 		return nil, errors.New("bill does not belong to your shop")
 	}
+	if bill.Status == "cancelled" {
+		return nil, errors.New("bill is already cancelled")
+	}
 
 	// 1. State Transition: update status = 'cancelled'
 	updateQuery := `
 		UPDATE pos_bills
 		SET status = 'cancelled', cancellation_reason = $1, cancelled_at = NOW()
-		WHERE id = $2 AND shop_id = $3
+		WHERE id = $2 AND shop_id = $3 AND status <> 'cancelled'
 	`
 	cleanReason := strings.TrimSpace(reason)
 	if cleanReason == "" {
 		cleanReason = "Cancelled by cashier at counter"
 	}
 
-	_, err = tx.Exec(ctx, updateQuery, cleanReason, bill.ID, shopID)
+	cmdTag, err := tx.Exec(ctx, updateQuery, cleanReason, bill.ID, shopID)
 	if err != nil {
 		r.logger.Error("failed to update bill status to cancelled", zap.Error(err), zap.String("bill_number", billNumber))
 		return nil, err
 	}
-
-	// 2. Restock all items on the bill back into inventory
-	batch := &pgx.Batch{}
-	for _, it := range bill.Items {
-		restockQuery := `
-			UPDATE inventory
-			SET quantity = quantity + $1, updated_at = NOW()
-			WHERE product_id = $2
-		`
-		batch.Queue(restockQuery, it.Quantity, it.ProductID)
+	if cmdTag.RowsAffected() == 0 {
+		return nil, errors.New("bill is already cancelled")
 	}
 
-	br := tx.SendBatch(ctx, batch)
-	defer br.Close()
+	// 2. Restock only unreturned catalog items back into inventory
+	batch := &pgx.Batch{}
+	restockOps := 0
+	for _, it := range bill.Items {
+		trimmedPID := strings.TrimSpace(it.ProductID)
+		if trimmedPID == "" || strings.HasPrefix(trimmedPID, "custom_") {
+			continue
+		}
+		remQty := math.Round((it.Quantity-it.ReturnedQuantity)*1000) / 1000
+		if remQty <= 0 {
+			continue
+		}
+		restockQuery := `
+			UPDATE inventory
+			SET quantity = quantity + $1::numeric(10,3), updated_at = NOW()
+			WHERE product_id = $2
+		`
+		batch.Queue(restockQuery, remQty, trimmedPID)
+		restockOps++
+	}
 
-	for range bill.Items {
-		if _, err := br.Exec(); err != nil {
-			r.logger.Error("failed to restock inventory on bill cancellation", zap.Error(err))
-			return nil, err
+	if restockOps > 0 {
+		br := tx.SendBatch(ctx, batch)
+		defer br.Close()
+
+		for i := 0; i < restockOps; i++ {
+			if _, err := br.Exec(); err != nil {
+				r.logger.Error("failed to restock inventory on bill cancellation", zap.Error(err))
+				return nil, err
+			}
 		}
 	}
 

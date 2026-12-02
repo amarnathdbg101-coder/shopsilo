@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"time"
 
@@ -330,17 +331,10 @@ func (r *BatchRepo) ApplyBatchMarkdown(ctx context.Context, shopID string, batch
 	return b, nil
 }
 
-// WriteOff removes stock from an expired batch and updates store inventory.
+// WriteOff removes stock from an expired batch and updates store inventory atomically with FOR UPDATE locking.
 func (r *BatchRepo) WriteOff(ctx context.Context, shopID string, batchID string, qty int, reason string) (*model.ProductBatch, error) {
-	b, err := r.GetByID(ctx, batchID)
-	if err != nil {
-		return nil, err
-	}
-	if b.ShopID != shopID {
-		return nil, errors.New("unauthorized access to batch")
-	}
-	if qty > b.Quantity {
-		qty = b.Quantity
+	if qty <= 0 {
+		return nil, errors.New("write-off quantity must be greater than zero")
 	}
 
 	tx, err := r.db.Begin(ctx)
@@ -348,6 +342,35 @@ func (r *BatchRepo) WriteOff(ctx context.Context, shopID string, batchID string,
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+
+	b := &model.ProductBatch{}
+	err = tx.QueryRow(ctx, `
+		SELECT id, shop_id, product_id, variant_id, batch_number, mfg_date, expiry_date,
+		       quantity, cost_price, original_selling_price, current_selling_price,
+		       markdown_percent, is_markdown_applied, status
+		FROM product_batches
+		WHERE id = $1
+		FOR UPDATE;
+	`, batchID).Scan(
+		&b.ID, &b.ShopID, &b.ProductID, &b.VariantID, &b.BatchNumber, &b.MfgDate, &b.ExpiryDate,
+		&b.Quantity, &b.CostPrice, &b.OriginalSellingPrice, &b.CurrentSellingPrice,
+		&b.MarkdownPercent, &b.IsMarkdownApplied, &b.Status,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrBatchNotFound
+		}
+		return nil, err
+	}
+	if b.ShopID != shopID {
+		return nil, errors.New("unauthorized access to batch")
+	}
+	if b.Quantity <= 0 {
+		return nil, errors.New("batch already has zero remaining quantity")
+	}
+	if qty > b.Quantity {
+		qty = b.Quantity
+	}
 
 	newQty := b.Quantity - qty
 	newStatus := b.Status
@@ -367,15 +390,15 @@ func (r *BatchRepo) WriteOff(ctx context.Context, shopID string, batchID string,
 		return nil, err
 	}
 
-	// Update inventory available quantity for the parent product
+	// Update inventory available quantity for the parent product (never dropping below reserved_quantity)
 	_, err = tx.Exec(ctx, `
 		UPDATE inventory
-		SET quantity = GREATEST(0, quantity - $1),
+		SET quantity = GREATEST(reserved_quantity, quantity - $1),
 		    updated_at = NOW()
 		WHERE product_id = $2;
 	`, qty, b.ProductID)
 	if err != nil {
-		r.logger.Warn("could not adjust inventory table during write-off", zap.Error(err), zap.String("product_id", b.ProductID))
+		return nil, fmt.Errorf("failed to adjust inventory during batch write-off: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -1410,19 +1410,24 @@ func (r *ProductRepo) Update(ctx context.Context, p *model.Product, stock *int) 
 	}
 
 	if stock != nil {
-		_, err = tx.Exec(ctx, `UPDATE inventory SET quantity = $1, low_stock_threshold = $2, updated_at = NOW() WHERE product_id = $3`, *stock, lowLimit, updated.ID)
+		cmdTag, err := tx.Exec(ctx, `UPDATE inventory SET quantity = $1, low_stock_threshold = $2, updated_at = NOW() WHERE product_id = $3 AND $1 >= reserved_quantity`, *stock, lowLimit, updated.ID)
 		if err != nil {
 			r.logger.Error("failed to update inventory", zap.Error(err), zap.String("product_id", updated.ID))
 			return nil, err
 		}
+		if cmdTag.RowsAffected() == 0 {
+			return nil, fmt.Errorf("cannot set stock to %d: it is lower than currently reserved quantity", *stock)
+		}
+		var reserved int
+		_ = tx.QueryRow(ctx, `SELECT FLOOR(COALESCE(reserved_quantity, 0))::int FROM inventory WHERE product_id = $1`, updated.ID).Scan(&reserved)
 		updated.Inventory = &model.Inventory{
 			ProductID:         updated.ID,
 			Quantity:          *stock,
-			ReservedQuantity:  0,
-			AvailableQuantity: *stock,
+			ReservedQuantity:  reserved,
+			AvailableQuantity: *stock - reserved,
 			LowStockThreshold: lowLimit,
 		}
-		updated.StockQuantity = *stock
+		updated.StockQuantity = *stock - reserved
 		updated.MinStock = lowLimit
 		updated.LowStockThreshold = lowLimit
 	} else {

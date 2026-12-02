@@ -302,6 +302,7 @@ func (s *ScanAndGoService) ConvertToBill(
 	}
 
 	saleReq := dto.CreatePOSSaleRequest{
+		IdempotencyKey: "scan_and_go_" + session.ID,
 		Items:          posItems,
 		PaymentMethod:  paymentMethod,
 		CustomerPhone:  custPhone,

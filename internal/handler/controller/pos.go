@@ -57,6 +57,10 @@ func (c *POSController) CreateSale(w http.ResponseWriter, r *http.Request) {
 			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
 			return
 		}
+		if errors.Is(err, repository.ErrInsufficientStock) {
+			reuse.Error(w, http.StatusConflict, err.Error())
+			return
+		}
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
