@@ -207,7 +207,7 @@ Your mission is to perform a surgical visual inspection of the uploaded product 
 
 Extract and infer comprehensive, professional product catalog data in pure JSON matching this exact schema:
 {
-  "name": "Full professional commercial product name in Title Case (e.g., 'Dove Daily Shine Shampoo with Nutritive Serum - 340ml Bottle' or 'Fortune Premium Kachi Ghani Pure Mustard Oil - 1 Litre Pouch' or 'Royal Banarasi Silk Zari Woven Saree With Blouse Piece')",
+  "name": "Crisp, clean professional product name in Title Case (2 to 5 words: Brand + Product Name/Variant ONLY — NO ml/g/kg/Litre/Bottle/Pouch! e.g., 'Dove Daily Shine Shampoo', 'Fortune Kachi Ghani Mustard Oil', 'Kashvi Banarasi Silk Saree - Rani Pink')",
   "brand": "Exact brand name (e.g. 'Dove', 'Fortune', 'Tata Consumer', 'Amul', 'Patanjali', 'Kashvi', 'boAt', or 'Generic'/'Local Artisan' if unbranded)",
   "category_hint": "Standard retail category (MUST be strictly one of: 'Grocery & Staples', 'Snacks & Munchies', 'Beverages & Drinks', 'Dairy & Eggs', 'Personal Care & Beauty', 'Home & Kitchen', 'Clothing & Fashion', 'Electronics & Mobile', 'Hardware & Tools', 'Stationery & Office', 'Baby Care', 'General Store')",
   "subcategory": "Specific subcategory name (e.g. 'Edible Oils & Ghee', 'Shampoos & Conditioners', 'Atta & Flours', 'Biscuits & Cookies', 'Ethnic Wear & Sarees', 'Wired Earphones')",
@@ -240,17 +240,18 @@ Extract and infer comprehensive, professional product catalog data in pure JSON 
 }
 
 CRITICAL CATALOGING SPECIALIST RULES:
-1. COMMERCIAL PRODUCT TITLE & SHORT DESCRIPTION:
-   - Construct a rich, professional, complete title in Title Case: [Brand] + [Product Line / Sub-brand] + [Key Flavor / Scent / Variant / Material] + [Pack Size or Volume with Unit].
+1. COMMERCIAL PRODUCT TITLE & SHORT DESCRIPTION (CRISP POS-READY NAMING):
+   - Construct a clean, concise, professional title in Title Case: [Brand] + [Product Name / Key Variant] (strictly 2 to 5 words, under 42 characters so it looks sharp on POS billing screens and thermal receipts).
+   - STRICTLY FORBIDDEN IN 'name': NEVER include pack size, weight, volume, quantity, or packaging container words in 'name' (NEVER write '100ml', '200ml', '340ml', '500g', '1kg', '1 Litre', 'Bottle', 'Pouch', 'Packet', 'Tin', 'Jar', 'Pack of 2'). Put volume/weight ONLY in 'unit' and 'attributes["Pack Size"]'!
    - Examples:
-     * FMCG: "Dove Daily Shine Shampoo with Nutritive Serum - 340ml Bottle"
-     * Edible: "Fortune Premium Kachi Ghani Pure Mustard Oil - 1 Litre Pouch"
-     * Apparel: "Kashvi Handcrafted Pure Banarasi Silk Zari Woven Saree with Unstitched Blouse Piece - Rani Pink (रानी)"
-     * Footwear: "Bata Men's Formal Genuine Leather Slip-On Shoes - Dark Tan"
-     * Electronics: "boAt Bassheads 225 Heavy Bass in-Ear Wired Earphones with Mic - Metallic Black"
-   - NEVER use vague or generic titles like "Blue Shirt" or "Oil Packet". Be precise and specific to the image.
-   - For apparel, ethnic wear, matching center items (blouse pieces, petticoats, sarees, dupattas), ALWAYS include the exact trade color shade name at the end of the title.
-   - DESCRIPTION FIELD: Retail shopkeepers and customers IGNORE long walls of text. Keep 'description' strictly to 1 short, essential line (under 80 characters). Do NOT dump specifications into 'description'; all specifications MUST go into 'attributes'!
+     * FMCG: "Dove Daily Shine Shampoo"
+     * Edible: "Fortune Kachi Ghani Mustard Oil"
+     * Apparel: "Kashvi Banarasi Silk Saree - Rani Pink"
+     * Footwear: "Bata Men Formal Leather Shoes"
+     * Electronics: "boAt Bassheads 225 Wired Earphones"
+   - NEVER use vague or generic titles like "Blue Shirt" or "Oil Packet".
+   - For color-critical apparel/cosmetics only, keep the short trade color shade at the end (e.g., "- Rani Pink").
+   - DESCRIPTION FIELD: Keep 'description' strictly to 1 short, essential line (under 80 characters). Put all specifications into 'attributes'!
 
 2. COMMERCIAL PRICING & MARGIN INTELLIGENCE:
    - If an MRP (Maximum Retail Price) stamp or printed text is visible on the package (e.g. 'MRP ₹140.00 incl. of all taxes'), use that EXACT numeric value for 'mrp'.
@@ -369,6 +370,9 @@ CRITICAL CATALOGING SPECIALIST RULES:
 			}
 		}
 	}
+
+	// Strip any trailing pack-size/volume/container clutter from AI product title for clean POS billing
+	resp.Name = sanitizeAIProductTitle(resp.Name)
 
 	// Calibrate and deduplicate AI color shades by exact RGB hex & chromatic family
 	if resp.ColorDetails != nil {
@@ -825,4 +829,31 @@ func parseMandiScanResponse(rawText string) (*dto.AIMandiScanResponse, error) {
 	}
 
 	return nil, fmt.Errorf("unable to parse mandi items from AI output: %s", rawText)
+}
+
+var (
+	rePackSuffixParen = regexp.MustCompile(`(?i)\s*\(\s*\d+(?:\.\d+)?\s*(?:ml|l|ltr|litre|litres|g|gm|gms|gram|grams|kg|kgs|pcs|pc|pack|packs)\s*\)\s*$`)
+	rePackSuffixDash  = regexp.MustCompile(`(?i)\s*[-–|,]?\s*\d+(?:\.\d+)?\s*(?:ml|l|ltr|litre|litres|g|gm|gms|gram|grams|kg|kgs)\b(?:\s+(?:bottle|pouch|pack|packet|jar|tin|can|box|sachet|tube|refill))*\s*$`)
+	rePackOfSuffix    = regexp.MustCompile(`(?i)\s*[-–|,]?\s*(?:pack|set|combo)\s+of\s+\d+\s*$`)
+)
+
+// sanitizeAIProductTitle removes trailing pack-size/volume/container suffixes
+// (e.g. "100ml", "200ml Bottle", "1 Litre Pouch", "500g") so POS billing titles stay crisp.
+func sanitizeAIProductTitle(name string) string {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return clean
+	}
+	for i := 0; i < 3; i++ {
+		prev := clean
+		clean = rePackSuffixParen.ReplaceAllString(clean, "")
+		clean = rePackSuffixDash.ReplaceAllString(clean, "")
+		clean = rePackOfSuffix.ReplaceAllString(clean, "")
+		clean = strings.TrimRight(strings.TrimSpace(clean), "-–|,")
+		clean = strings.TrimSpace(clean)
+		if clean == prev {
+			break
+		}
+	}
+	return clean
 }
