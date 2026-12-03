@@ -35,39 +35,13 @@ func (c *ReservationController) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input dto.CreateReservationRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+	if !reuse.BindJSON(w, r, &input) {
 		return
 	}
 
 	res, err := c.service.CreateReservation(r.Context(), claims.UserID, input)
 	if err != nil {
-		if errors.Is(err, services.ErrUserNotFound) || errors.Is(err, repository.ErrUserNotFound) || strings.Contains(strings.ToLower(err.Error()), "user not found") {
-			reuse.Error(w, http.StatusUnauthorized, "user account not found or session expired, please sign in again")
-			return
-		}
-		if errors.Is(err, services.ErrAccountInactive) {
-			reuse.Error(w, http.StatusForbidden, "account is inactive or suspended")
-			return
-		}
-		if errors.Is(err, services.ErrMaxActiveReservations) {
-			reuse.Error(w, http.StatusTooManyRequests, err.Error())
-			return
-		}
-		if errors.Is(err, services.ErrProductOutOfStock) {
-			reuse.Error(w, http.StatusConflict, err.Error())
-			return
-		}
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, err.Error())
-			return
-		}
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+		writeServiceError(w, err, http.StatusBadRequest)
 		return
 	}
 
