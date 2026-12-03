@@ -68,20 +68,11 @@ func (s *EODPDFService) GenerateEndOfDayPLPDF(ctx context.Context, shopOwnerUser
 	}
 
 	var summary *dto.DailyCloseReport
-
-	if days == 10 {
-		summary, err = s.posRepo.GetRolling10DayCloseReport(ctx, shop.ID)
-		if err != nil {
-			s.logger.Warn("Failed to get 10-day rolling report, using fallback", zap.Error(err))
-			summary = &dto.DailyCloseReport{Date: "Last 10 Days Rolling Record"}
-		}
-	} else {
-		summary, err = s.posRepo.GetDailyCloseReport(ctx, shop.ID, targetDate)
-		if err != nil {
-			s.logger.Warn("Failed to get full daily close report, using empty fallback summary", zap.Error(err))
-			summary = &dto.DailyCloseReport{
-				Date: dateStr,
-			}
+	summary, err = s.posRepo.GetDailyCloseReport(ctx, shop.ID, targetDate)
+	if err != nil {
+		s.logger.Warn("Failed to get full daily close report, using empty fallback summary", zap.Error(err))
+		summary = &dto.DailyCloseReport{
+			Date: dateStr,
 		}
 	}
 
@@ -225,7 +216,17 @@ func RenderEODReportPDF(
 
 	breakdownText := fmt.Sprintf("PAYMENT BREAKDOWN:  Cash: Rs. %.2f  |  UPI: Rs. %.2f  |  Khata / Udhar: Rs. %.2f", summary.CashSales, summary.UPISales, summary.CreditGiven)
 	writeCell(contentLeft, curY, contentWidth, breakdownH, breakdownText, "noto-reg", 8.5, cDark, gopdf.Center|gopdf.Middle)
-	curY += breakdownH + 12.0
+	curY += breakdownH + 6.0
+
+	// Today Expenses, Khata Collected & Cash Drawer Summary Pill
+	plPillH := 20.0
+	pdf.SetFillColor(cCardBg[0], cCardBg[1], cCardBg[2])
+	pdf.SetStrokeColor(cCardBorder[0], cCardBorder[1], cCardBorder[2])
+	pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, plPillH, "FD")
+
+	plText := fmt.Sprintf("EXPENSES & DRAWER:  Expenses: Rs. %.2f  |  Khata Collected: Rs. %.2f  |  Cash in Drawer: Rs. %.2f", summary.TotalExpensesPaid, summary.TotalKhataCollected, summary.ExpectedCashInDrawer)
+	writeCell(contentLeft, curY, contentWidth, plPillH, plText, "noto-reg", 8.2, cDark, gopdf.Center|gopdf.Middle)
+	curY += plPillH + 12.0
 
 	// 4. DATA TABLE HEADER & COLUMNS (Mandi Style Table)
 	tblH := 22.0

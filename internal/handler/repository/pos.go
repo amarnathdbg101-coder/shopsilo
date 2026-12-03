@@ -654,7 +654,7 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 				COALESCE(SUM(CASE WHEN online_amount > 0 THEN online_amount WHEN payment_method IN ('upi', 'online', 'card') THEN total_amount ELSE 0 END), 0) AS upi_sales,
 				COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount ELSE 0 END), 0) AS card_sales,
 				COALESCE(SUM(CASE WHEN khata_amount > 0 THEN khata_amount WHEN payment_method IN ('credit', 'khata') THEN total_amount ELSE 0 END), 0) AS credit_given,
-				COALESCE(SUM(total_amount), 0) AS total_gross_sales,
+				COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0) AS total_gross_sales,
 				COUNT(*) AS total_bills_count
 			FROM pos_bills
 			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3 AND COALESCE(status, 'completed') != 'cancelled'
@@ -755,7 +755,7 @@ func (r *POSRepo) GetRolling10DayCloseReport(ctx context.Context, shopID string)
 				COALESCE(SUM(CASE WHEN online_amount > 0 THEN online_amount WHEN payment_method IN ('upi', 'online', 'card') THEN total_amount ELSE 0 END), 0) AS upi_sales,
 				COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount ELSE 0 END), 0) AS card_sales,
 				COALESCE(SUM(CASE WHEN khata_amount > 0 THEN khata_amount WHEN payment_method IN ('credit', 'khata') THEN total_amount ELSE 0 END), 0) AS credit_given,
-				COALESCE(SUM(total_amount), 0) AS total_gross_sales,
+				COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0) AS total_gross_sales,
 				COUNT(*) AS total_bills_count
 			FROM pos_bills
 			WHERE shop_id = $1 AND created_at >= NOW() - INTERVAL '10 days' AND COALESCE(status, 'completed') != 'cancelled'
