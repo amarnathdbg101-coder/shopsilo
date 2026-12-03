@@ -569,15 +569,6 @@ func (s *POSService) CancelPOSBill(ctx context.Context, shopOwnerUserID, billNum
 		"bill_number": billNumber,
 		"bill":        bill,
 	})
-	if bill != nil && (strings.EqualFold(bill.PaymentMethod, "khata") ||
-		strings.EqualFold(bill.PaymentMethod, "credit") ||
-		strings.EqualFold(bill.PaymentMethod, "udhar") ||
-		strings.EqualFold(bill.PaymentMethod, "split")) {
-		wsHub.BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
-			"shop_id":     shop.ID,
-			"bill_number": billNumber,
-		})
-	}
 
 	return bill, nil
 }
@@ -941,15 +932,6 @@ func (s *POSService) CancelBill(ctx context.Context, shopOwnerUserID, billNumber
 		return err
 	}
 	InvalidateAnalyticsCache(shop.ID)
-	wsHub := GetWebSocketHub(nil)
-	wsHub.BroadcastToShop(shop.ID, "POS_BILL_CANCELLED", map[string]interface{}{
-		"shop_id":     shop.ID,
-		"bill_number": billNumber,
-	})
-	wsHub.BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
-		"shop_id":     shop.ID,
-		"bill_number": billNumber,
-	})
 	return nil
 }
 
