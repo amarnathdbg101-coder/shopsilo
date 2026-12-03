@@ -1493,10 +1493,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 		}
 	}
 
-	// BUG-FIX: Removed destructive background auto-prune goroutine that permanently deleted
-	// pos_bills older than 10 days. Deleting bills broke Monthly Profit, GST Reports,
-	// Dead Stock (45d), and Market Basket (60d) analytics. The 10-day view window is
-	// already enforced by the WHERE filter above without destroying historical records.
+	// Keep historical bills for analytics; do not prune them as part of listing.
 
 	// 1. Get today's total metrics
 	var todayBills int
@@ -1506,7 +1503,10 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 		FROM pos_bills
 		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND created_at >= $2 AND created_at < $3
 	`
-	_ = r.db.QueryRow(ctx, todayQuery, shopID, startOfToday, endOfToday).Scan(&todayBills, &todaySales)
+	if err := r.db.QueryRow(ctx, todayQuery, shopID, startOfToday, endOfToday).Scan(&todayBills, &todaySales); err != nil {
+		r.logger.Error("failed to query today's pos sales summary", zap.Error(err))
+		return nil, fmt.Errorf("failed to query today's POS sales summary: %w", err)
+	}
 
 	// 2. Count total bills matching filter
 	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM pos_bills b %s", whereClause.String())
@@ -1600,12 +1600,18 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 
 		if len(itemsJson) > 0 {
 			var billItems []*model.POSBillItem
-			if err := json.Unmarshal(itemsJson, &billItems); err == nil {
-				item.Items = billItems
+			if err := json.Unmarshal(itemsJson, &billItems); err != nil {
+				r.logger.Error("failed to decode pos bill items", zap.Error(err), zap.String("bill_number", item.BillNumber))
+				return nil, fmt.Errorf("failed to decode items for POS bill %s: %w", item.BillNumber, err)
 			}
+			item.Items = billItems
 		}
 
 		bills = append(bills, item)
+	}
+	if err := rows.Err(); err != nil {
+		r.logger.Error("failed while listing pos bills", zap.Error(err))
+		return nil, fmt.Errorf("failed while listing POS bills: %w", err)
 	}
 
 	return &dto.POSBillListResponse{
