@@ -38,8 +38,14 @@ func validateCreateExpenseInput(input *dto.CreateExpenseRequest) error {
 	dateStr := strings.TrimSpace(input.ExpenseDate)
 	if dateStr == "" {
 		dateStr = utils.IndianNow().Format("2006-01-02")
-	} else if _, err := time.Parse("2006-01-02", dateStr); err != nil {
-		return errors.New("invalid expense_date format; expected YYYY-MM-DD")
+	} else {
+		// Accept both YYYY-MM-DD and full ISO8601/RFC3339 timestamps from Flutter/Web clients
+		if len(dateStr) >= 10 && dateStr[4] == '-' && dateStr[7] == '-' && (len(dateStr) == 10 || dateStr[10] == 'T' || dateStr[10] == ' ') {
+			dateStr = dateStr[:10]
+		}
+		if _, err := time.Parse("2006-01-02", dateStr); err != nil {
+			return errors.New("invalid expense_date format; expected YYYY-MM-DD")
+		}
 	}
 	input.ExpenseDate = dateStr
 

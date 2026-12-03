@@ -28,3 +28,17 @@ func DecodeAndValidate[T any](w http.ResponseWriter, r *http.Request) (T, bool) 
 	}
 	return req, true
 }
+
+// BindJSON decodes the JSON request body into dst and validates struct tags.
+// If decoding or validation fails, it writes a 400 Bad Request response and returns false.
+func BindJSON(w http.ResponseWriter, r *http.Request, dst interface{}) bool {
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return false
+	}
+	if err := ValidateStruct(dst); err != nil {
+		Error(w, http.StatusBadRequest, err.Error())
+		return false
+	}
+	return true
+}

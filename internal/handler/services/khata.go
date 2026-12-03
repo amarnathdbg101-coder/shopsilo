@@ -89,6 +89,11 @@ func (s *KhataService) RecordCredit(ctx context.Context, shopOwnerUserID string,
 
 	utils.InvalidateCachedPDF(fmt.Sprintf("khata_stmt:%s:%s", shop.ID, mobile))
 	InvalidateAnalyticsCache(shop.ID)
+	GetWebSocketHub(nil).BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
+		"shop_id": shop.ID,
+		"mobile":  mobile,
+		"type":    model.KhataTxTypeGiveCredit,
+	})
 	return tx, nil
 }
 
@@ -132,6 +137,11 @@ func (s *KhataService) RecordPayment(ctx context.Context, shopOwnerUserID, custo
 
 	utils.InvalidateCachedPDF(fmt.Sprintf("khata_stmt:%s:%s", shop.ID, mobile))
 	InvalidateAnalyticsCache(shop.ID)
+	GetWebSocketHub(nil).BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
+		"shop_id": shop.ID,
+		"mobile":  mobile,
+		"type":    model.KhataTxTypeGiveCredit,
+	})
 	return tx, nil
 }
 
@@ -684,6 +694,12 @@ func (s *KhataService) ReverseTransaction(ctx context.Context, shopOwnerUserID, 
 		return nil, err
 	}
 	utils.InvalidateCachedPDFByPrefix(fmt.Sprintf("khata_stmt:%s:", shop.ID))
+	InvalidateAnalyticsCache(shop.ID)
+	GetWebSocketHub(nil).BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
+		"shop_id":  shop.ID,
+		"khata_id": khataID,
+		"tx_id":    txID,
+	})
 	return tx, nil
 }
 
@@ -717,6 +733,12 @@ func (s *KhataService) VerifyUPIPayment(ctx context.Context, shopOwnerUserID, kh
 	tx, err := s.khataRepo.VerifyUPIPayment(ctx, shop.ID, khataID, txID, action, notes)
 	if err == nil {
 		utils.InvalidateCachedPDFByPrefix(fmt.Sprintf("khata_stmt:%s:", shop.ID))
+		InvalidateAnalyticsCache(shop.ID)
+		GetWebSocketHub(nil).BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
+			"shop_id":  shop.ID,
+			"khata_id": khataID,
+			"tx_id":    txID,
+		})
 	}
 	return tx, err
 }
@@ -876,6 +898,12 @@ func (s *KhataService) UpdateTransaction(ctx context.Context, shopOwnerUserID, k
 		return nil, err
 	}
 	utils.InvalidateCachedPDFByPrefix(fmt.Sprintf("khata_stmt:%s:", shop.ID))
+	InvalidateAnalyticsCache(shop.ID)
+	GetWebSocketHub(nil).BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
+		"shop_id":  shop.ID,
+		"khata_id": khataID,
+		"tx_id":    txID,
+	})
 	return tx, nil
 }
 
@@ -921,5 +949,11 @@ func (s *KhataService) DeleteTransaction(ctx context.Context, shopOwnerUserID, k
 		return nil, err
 	}
 	utils.InvalidateCachedPDFByPrefix(fmt.Sprintf("khata_stmt:%s:", shop.ID))
+	InvalidateAnalyticsCache(shop.ID)
+	GetWebSocketHub(nil).BroadcastToShop(shop.ID, "KHATA_MUTATED", map[string]interface{}{
+		"shop_id":  shop.ID,
+		"khata_id": khataID,
+		"tx_id":    txID,
+	})
 	return tx, nil
 }
