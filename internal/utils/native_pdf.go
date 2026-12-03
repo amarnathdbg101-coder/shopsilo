@@ -11,9 +11,15 @@ import (
 	"shopMe/internal/handler/model"
 )
 
-// Embed Google Noto Sans Devanagari fonts directly into the Go binary.
-// This guarantees zero external font/OS dependencies and full Hindi + English + ₹ symbol support.
+// Embed Google Noto Sans (Latin + ₹ + symbols) and Noto Sans Devanagari (Hindi) fonts directly into the Go binary.
+// This guarantees zero external font/OS dependencies and full English + Hindi + ₹ symbol support.
 //
+//go:embed fonts/NotoSans-Regular.ttf
+var fontNotoLatinRegular []byte
+
+//go:embed fonts/NotoSans-Bold.ttf
+var fontNotoLatinBold []byte
+
 //go:embed fonts/NotoSansDevanagari-Regular.ttf
 var fontNotoRegular []byte
 
@@ -91,13 +97,19 @@ func TruncateRunes(s string, maxRunes int) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-// SetupInvoiceFonts registers the embedded Noto Sans Devanagari TTF fonts in memory.
+// SetupInvoiceFonts registers the embedded Noto Sans (Latin + symbols) and Noto Sans Devanagari (Hindi) TTF fonts in memory.
 func SetupInvoiceFonts(pdf *gopdf.GoPdf) error {
-	if err := pdf.AddTTFFontData("noto-reg", fontNotoRegular); err != nil {
+	if err := pdf.AddTTFFontData("noto-reg", fontNotoLatinRegular); err != nil {
 		return fmt.Errorf("failed to register regular font: %w", err)
 	}
-	if err := pdf.AddTTFFontData("noto-bold", fontNotoBold); err != nil {
+	if err := pdf.AddTTFFontData("noto-bold", fontNotoLatinBold); err != nil {
 		return fmt.Errorf("failed to register bold font: %w", err)
+	}
+	if err := pdf.AddTTFFontData("noto-deva-reg", fontNotoRegular); err != nil {
+		return fmt.Errorf("failed to register devanagari regular font: %w", err)
+	}
+	if err := pdf.AddTTFFontData("noto-deva-bold", fontNotoBold); err != nil {
+		return fmt.Errorf("failed to register devanagari bold font: %w", err)
 	}
 	return nil
 }

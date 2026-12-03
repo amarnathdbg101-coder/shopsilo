@@ -416,6 +416,8 @@ func InvalidateAnalyticsCache(shopID string) {
 	advisorCacheMu.Lock()
 	delete(advisorCache, shopID)
 	advisorCacheMu.Unlock()
+
+	utils.InvalidateCachedPDFByPrefix(fmt.Sprintf("eod_pdf:%s:", shopID))
 }
 
 // GetBusinessAdvisor returns CA-grade product classification (Stars, Crowd Pullers, Hidden Gems, Cash Traps),

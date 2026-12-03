@@ -130,7 +130,7 @@ func RenderEODReportPDF(
 		}
 	}
 
-	formattedDate := targetDate.Format("02-Jan-2006")
+	formattedDate := targetDate.Format("02-Jan-2006") + " (12:00 AM - 11:59 PM)"
 	if summary.Date != "" && strings.Contains(summary.Date, "10-Day") {
 		formattedDate = "Last 10 Days Rolling Window"
 	}
@@ -171,12 +171,9 @@ func RenderEODReportPDF(
 	cCardBorder := []uint8{203, 213, 225} // #cbd5e1 (Pill border)
 	cBlueAccent := []uint8{30, 58, 138}   // #1e3a8a (Pill text / Qty)
 
-	// Universal cell writer ensuring explicit non-zero bounding box on every single render
+	// Universal cell writer ensuring explicit non-zero bounding box and Latin+Devanagari font support
 	writeCell := func(x, y, w, h float64, text string, fontName string, fontSize float64, color []uint8, align int) {
-		pdf.SetTextColor(color[0], color[1], color[2])
-		_ = pdf.SetFont(fontName, "", fontSize)
-		pdf.SetXY(x, y)
-		_ = pdf.CellWithOption(&gopdf.Rect{W: w, H: h}, text, gopdf.CellOption{Align: align})
+		utils.WritePDFCell(&pdf, x, y, w, h, text, fontName, fontSize, color, align)
 	}
 
 	// 1. TOP FULL-WIDTH DARK NAVY EXECUTIVE BANNER (Mandi Style)

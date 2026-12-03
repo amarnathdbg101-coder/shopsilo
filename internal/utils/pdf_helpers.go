@@ -87,3 +87,99 @@ func extractShopPDFMeta(shop *model.Shop, defaultName string) shopPDFMeta {
 	meta.UPI = strings.TrimSpace(shop.UPIID)
 	return meta
 }
+
+func isDevanagariRune(r rune) bool {
+	return (r >= 0x0900 && r <= 0x097F) || (r >= 0xA8E0 && r <= 0xA8FF)
+}
+
+func containsDevanagari(s string) bool {
+	for _, r := range s {
+		if isDevanagariRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// WritePDFCell writes text inside the given bounding box, automatically switching between
+// NotoSans (Latin/symbols) and NotoSansDevanagari (Hindi) when mixed-script text is present.
+func WritePDFCell(pdf *gopdf.GoPdf, x, y, w, h float64, text, fontName string, fontSize float64, color []uint8, align int) {
+	if pdf == nil {
+		return
+	}
+	pdf.SetTextColor(color[0], color[1], color[2])
+	if !containsDevanagari(text) {
+		_ = pdf.SetFont(fontName, "", fontSize)
+		pdf.SetXY(x, y)
+		_ = pdf.CellWithOption(&gopdf.Rect{W: w, H: h}, text, gopdf.CellOption{Align: align})
+		return
+	}
+
+	devaFont := "noto-deva-reg"
+	if strings.Contains(fontName, "bold") {
+		devaFont = "noto-deva-bold"
+	}
+
+	type textSeg struct {
+		text string
+		font string
+	}
+	var segs []textSeg
+	var cur strings.Builder
+	curDeva := false
+	first := true
+	for _, r := range text {
+		d := isDevanagariRune(r)
+		if first {
+			curDeva = d
+			first = false
+		} else if d != curDeva && r != ' ' {
+			f := fontName
+			if curDeva {
+				f = devaFont
+			}
+			segs = append(segs, textSeg{text: cur.String(), font: f})
+			cur.Reset()
+			curDeva = d
+		}
+		cur.WriteRune(r)
+	}
+	if cur.Len() > 0 {
+		f := fontName
+		if curDeva {
+			f = devaFont
+		}
+		segs = append(segs, textSeg{text: cur.String(), font: f})
+	}
+
+	totalW := 0.0
+	widths := make([]float64, len(segs))
+	for i, seg := range segs {
+		_ = pdf.SetFont(seg.font, "", fontSize)
+		sw, _ := pdf.MeasureTextWidth(seg.text)
+		widths[i] = sw
+		totalW += sw
+	}
+
+	startX := x
+	if align&gopdf.Center != 0 {
+		startX = x + (w-totalW)/2.0
+		if startX < x {
+			startX = x
+		}
+	} else if align&gopdf.Right != 0 {
+		startX = x + w - totalW
+		if startX < x {
+			startX = x
+		}
+	}
+
+	curX := startX
+	vAlign := align & (gopdf.Top | gopdf.Middle | gopdf.Bottom)
+	for i, seg := range segs {
+		_ = pdf.SetFont(seg.font, "", fontSize)
+		pdf.SetXY(curX, y)
+		_ = pdf.CellWithOption(&gopdf.Rect{W: widths[i] + 1, H: h}, seg.text, gopdf.CellOption{Align: gopdf.Left | vAlign})
+		curX += widths[i]
+	}
+}
