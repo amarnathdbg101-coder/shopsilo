@@ -1298,6 +1298,9 @@ func (s *POSService) ProcessPOSReturn(ctx context.Context, shopOwnerUserID strin
 		return nil, errors.New("failed to commit return transaction")
 	}
 
+	InvalidateAnalyticsCache(shop.ID)
+	s.shopRepo.InvalidateShopCache()
+
 	// Build WhatsApp return receipt copy
 	waMsg := fmt.Sprintf("🛍️ *Return Receipt - %s*\nReturn No: %s\nOriginal Bill: %s\nItems Returned: %d\nRefund Mode: %s\nTotal Refund: Rs.%.2f\n%s\nThank you!",
 		shop.Name, returnNumber, bill.BillNumber, restockedCount, strings.ToUpper(req.RefundMode), totalRefund, message)

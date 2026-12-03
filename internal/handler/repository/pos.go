@@ -374,7 +374,7 @@ func (r *POSRepo) GetDailySummary(ctx context.Context, shopID string, date time.
 				ELSE 0
 			END), 0.0) AS card_total
 		FROM pos_bills
-		WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3
+		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND created_at >= $2 AND created_at < $3
 	`
 	summary := &model.DailySalesSummary{
 		Date: date.Format("02-Jan-2006"),
@@ -650,14 +650,14 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 	query := `
 		WITH pos_summary AS (
 			SELECT
-				COALESCE(SUM(CASE WHEN cash_amount > 0 THEN cash_amount WHEN payment_method = 'cash' THEN total_amount ELSE 0 END), 0) AS cash_sales,
-				COALESCE(SUM(CASE WHEN online_amount > 0 THEN online_amount WHEN payment_method IN ('upi', 'online', 'card') THEN total_amount ELSE 0 END), 0) AS upi_sales,
-				COALESCE(SUM(CASE WHEN payment_method = 'card' THEN total_amount ELSE 0 END), 0) AS card_sales,
-				COALESCE(SUM(CASE WHEN khata_amount > 0 THEN khata_amount WHEN payment_method IN ('credit', 'khata') THEN total_amount ELSE 0 END), 0) AS credit_given,
+				COALESCE(SUM(CASE WHEN cash_amount > 0 THEN GREATEST(0, cash_amount - COALESCE(refunded_amount, 0)) WHEN payment_method = 'cash' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0) AS cash_sales,
+				COALESCE(SUM(CASE WHEN online_amount > 0 THEN GREATEST(0, online_amount - COALESCE(refunded_amount, 0)) WHEN payment_method IN ('upi', 'online', 'card') THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0) AS upi_sales,
+				COALESCE(SUM(CASE WHEN payment_method = 'card' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0) AS card_sales,
+				COALESCE(SUM(CASE WHEN khata_amount > 0 THEN GREATEST(0, khata_amount - COALESCE(refunded_amount, 0)) WHEN payment_method IN ('credit', 'khata') THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0) AS credit_given,
 				COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0) AS total_gross_sales,
 				COUNT(*) AS total_bills_count
 			FROM pos_bills
-			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3 AND COALESCE(status, 'completed') != 'cancelled'
+			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
 		),
 		khata_summary AS (
 			SELECT
@@ -726,7 +726,7 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 		FROM pos_bill_items bi
 		JOIN pos_bills b ON bi.bill_id = b.id
 		WHERE b.shop_id = $1 AND b.created_at >= $2 AND b.created_at < $3
-		  AND COALESCE(b.status, 'completed') != 'cancelled'
+		  AND COALESCE(b.status, 'completed') NOT IN ('cancelled', 'returned')
 		  AND GREATEST(0, COALESCE(bi.quantity, 1) - COALESCE(bi.returned_quantity, 0)) > 0
 		ORDER BY b.created_at DESC
 	`
@@ -1474,7 +1474,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 	offset := (page - 1) * limit
 
 	var whereClause strings.Builder
-	whereClause.WriteString("WHERE b.shop_id = $1 AND COALESCE(b.status, 'completed') != 'cancelled'")
+	whereClause.WriteString("WHERE b.shop_id = $1 AND COALESCE(b.status, 'completed') NOT IN ('cancelled', 'returned')")
 	args := []interface{}{shopID}
 	argIdx := 2
 
@@ -1504,7 +1504,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 	todayQuery := `
 		SELECT COUNT(*), COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0)
 		FROM pos_bills
-		WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3
+		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND created_at >= $2 AND created_at < $3
 	`
 	_ = r.db.QueryRow(ctx, todayQuery, shopID, startOfToday, endOfToday).Scan(&todayBills, &todaySales)
 
@@ -1529,8 +1529,11 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 			b.total_amount,
 			COALESCE(b.refunded_amount, 0),
 			b.payment_method,
+			COALESCE(b.cash_amount, 0),
+			COALESCE(b.online_amount, 0),
+			COALESCE(b.khata_amount, 0),
 			COALESCE(b.status, 'completed') AS status,
-			TO_CHAR(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			COALESCE((SELECT COUNT(*) FROM pos_bill_items bi WHERE bi.bill_id = b.id), 0) AS items_count,
 			COALESCE(
 				(
@@ -1582,6 +1585,9 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 			&item.TotalAmount,
 			&item.RefundedAmount,
 			&item.PaymentMethod,
+			&item.CashAmount,
+			&item.OnlineAmount,
+			&item.KhataAmount,
 			&item.Status,
 			&item.CreatedAt,
 			&item.ItemsCount,

@@ -284,6 +284,9 @@ type POSBillSummaryItem struct {
 	TotalAmount    float64              `json:"total_amount"`
 	RefundedAmount float64              `json:"refunded_amount"`
 	PaymentMethod  string               `json:"payment_method"`
+	CashAmount     float64              `json:"cash_amount"`
+	OnlineAmount   float64              `json:"online_amount"`
+	KhataAmount    float64              `json:"khata_amount"`
 	Status         string               `json:"status"`
 	CreatedAt      string               `json:"created_at"`
 	ItemsCount     int                  `json:"items_count"`
