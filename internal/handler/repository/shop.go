@@ -1002,7 +1002,7 @@ func (r *ShopRepo) GetShopDailyDigest(ctx context.Context, shopID string) (*mode
 
 	query := `
 		SELECT
-			COALESCE((SELECT SUM(total_amount) FROM pos_bills WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3), 0) AS today_sales_amount,
+			COALESCE((SELECT SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))) FROM pos_bills WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3), 0) AS today_sales_amount,
 			COALESCE((SELECT COUNT(*) FROM pos_bills WHERE shop_id = $1 AND COALESCE(status, 'completed') != 'cancelled' AND created_at >= $2 AND created_at < $3), 0) AS today_sales_count,
 			COALESCE((SELECT COUNT(*) FROM reservations WHERE shop_id = $1 AND status = 'active' AND expires_at >= NOW()), 0) AS active_reservations,
 			COALESCE((SELECT COUNT(*) FROM products p JOIN inventory i ON p.id = i.product_id WHERE p.shop_id = $1 AND p.is_active = true AND i.quantity <= i.low_stock_threshold), 0) AS low_stock_count,

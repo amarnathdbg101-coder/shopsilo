@@ -132,8 +132,14 @@ func RenderEODReportPDF(
 
 	totalSales := summary.TotalGrossSales
 	totalUnits := 0.0
+	itemsSubtotal := 0.0
 	for _, item := range summary.SoldItems {
 		totalUnits += item.Quantity
+		itemsSubtotal += item.TotalPrice
+	}
+	billDiscount := 0.0
+	if itemsSubtotal > totalSales+0.01 {
+		billDiscount = itemsSubtotal - totalSales
 	}
 
 	pdf := gopdf.GoPdf{}
@@ -320,15 +326,40 @@ func RenderEODReportPDF(
 			curY += rowH
 		}
 
-		// Table Summary Bottom Row
+		// Table Summary Bottom Rows (with Discount reconciliation if applicable)
 		totalRowH := 20.0
+		if billDiscount > 0.01 {
+			if curY+totalRowH*3 > 785 {
+				pdf.AddPage()
+				curY = 30.0
+				drawTableHeader()
+			}
+			// Items Subtotal Row
+			pdf.SetFillColor(cAltRow[0], cAltRow[1], cAltRow[2])
+			pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, totalRowH, "F")
+			pdf.SetStrokeColor(cBorder[0], cBorder[1], cBorder[2])
+			pdf.Line(contentLeft, curY+totalRowH, contentRight, curY+totalRowH)
+			writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "ITEMS SUBTOTAL", "noto-reg", 8.2, cMuted, gopdf.Left|gopdf.Middle)
+			writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, totalRowH, fmt.Sprintf("%.2f", itemsSubtotal), "noto-reg", 8.5, cMuted, gopdf.Right|gopdf.Middle)
+			curY += totalRowH
+
+			// Bill Discounts Row
+			pdf.SetFillColor(cAltRow[0], cAltRow[1], cAltRow[2])
+			pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, totalRowH, "F")
+			pdf.SetStrokeColor(cBorder[0], cBorder[1], cBorder[2])
+			pdf.Line(contentLeft, curY+totalRowH, contentRight, curY+totalRowH)
+			writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "LESS: BILL DISCOUNTS", "noto-reg", 8.2, []uint8{220, 38, 38}, gopdf.Left|gopdf.Middle)
+			writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, totalRowH, fmt.Sprintf("-%.2f", billDiscount), "noto-bold", 8.5, []uint8{220, 38, 38}, gopdf.Right|gopdf.Middle)
+			curY += totalRowH
+		}
+
 		pdf.SetFillColor(cCardBg[0], cCardBg[1], cCardBg[2])
 		pdf.RectFromUpperLeftWithStyle(contentLeft, curY, contentWidth, totalRowH, "F")
 
 		pdf.SetStrokeColor(cBorder[0], cBorder[1], cBorder[2])
 		pdf.Line(contentLeft, curY+totalRowH, contentRight, curY+totalRowH)
 
-		writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "TOTAL SUMMARY", "noto-bold", 8.5, cDark, gopdf.Left|gopdf.Middle)
+		writeCell(contentLeft+w1+4, curY, w2-6, totalRowH, "NET TOTAL SALES", "noto-bold", 8.5, cDark, gopdf.Left|gopdf.Middle)
 		writeCell(contentLeft+w1+w2, curY, w3, totalRowH, fmt.Sprintf("%.3g", totalUnits), "noto-bold", 8.5, cBlueAccent, gopdf.Center|gopdf.Middle)
 		writeCell(contentLeft+w1+w2+w3+w4, curY, w5-4, totalRowH, fmt.Sprintf("%.2f", totalSales), "noto-bold", 9, cBlueAccent, gopdf.Right|gopdf.Middle)
 		writeCell(contentLeft+w1+w2+w3+w4+w5, curY, w6, totalRowH, fmt.Sprintf("%d Items", len(summary.SoldItems)), "noto-bold", 8, cDark, gopdf.Center|gopdf.Middle)

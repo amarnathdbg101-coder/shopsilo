@@ -713,19 +713,21 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 	report.TotalKhataCollected = report.KhataCashCollected + report.KhataUPICollected
 	report.ExpectedCashInDrawer = report.CashSales + report.KhataCashCollected - report.CashExpensesPaid
 
-	// 1. Fetch itemized sold products sorted by time (newest first)
+	// 1. Fetch itemized sold products sorted by time (newest first), excluding returned quantities
 	itemsQuery := `
 		SELECT 
 			COALESCE(bi.product_name, 'Product'),
 			COALESCE(bi.product_sku, ''),
-			COALESCE(bi.quantity, 1)::float8,
+			GREATEST(0, COALESCE(bi.quantity, 1) - COALESCE(bi.returned_quantity, 0))::float8,
 			COALESCE(bi.unit_price, 0),
-			COALESCE(bi.total_price, 0),
+			GREATEST(0, COALESCE(bi.quantity, 1) - COALESCE(bi.returned_quantity, 0)) * COALESCE(bi.unit_price, 0),
 			COALESCE(b.payment_method, 'cash'),
 			b.created_at
 		FROM pos_bill_items bi
 		JOIN pos_bills b ON bi.bill_id = b.id
-		WHERE b.shop_id = $1 AND b.created_at >= $2 AND b.created_at < $3 AND COALESCE(b.status, 'completed') != 'cancelled'
+		WHERE b.shop_id = $1 AND b.created_at >= $2 AND b.created_at < $3
+		  AND COALESCE(b.status, 'completed') != 'cancelled'
+		  AND GREATEST(0, COALESCE(bi.quantity, 1) - COALESCE(bi.returned_quantity, 0)) > 0
 		ORDER BY b.created_at DESC
 	`
 	iRows, err := r.db.Query(ctx, itemsQuery, shopID, startOfDay, endOfDay)
@@ -1472,7 +1474,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 	offset := (page - 1) * limit
 
 	var whereClause strings.Builder
-	whereClause.WriteString("WHERE b.shop_id = $1")
+	whereClause.WriteString("WHERE b.shop_id = $1 AND COALESCE(b.status, 'completed') != 'cancelled'")
 	args := []interface{}{shopID}
 	argIdx := 2
 
@@ -1528,7 +1530,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 			COALESCE(b.refunded_amount, 0),
 			b.payment_method,
 			COALESCE(b.status, 'completed') AS status,
-			TO_CHAR(b.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+			TO_CHAR(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 			COALESCE((SELECT COUNT(*) FROM pos_bill_items bi WHERE bi.bill_id = b.id), 0) AS items_count,
 			COALESCE(
 				(
