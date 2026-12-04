@@ -374,7 +374,7 @@ func (r *POSRepo) GetDailySummary(ctx context.Context, shopID string, date time.
 				ELSE 0
 			END), 0.0) AS card_total
 		FROM pos_bills
-		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND created_at >= $2 AND created_at < $3
+		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0 AND created_at >= $2 AND created_at < $3
 	`
 	summary := &model.DailySalesSummary{
 		Date: date.Format("02-Jan-2006"),
@@ -657,7 +657,7 @@ func (r *POSRepo) GetDailyCloseReport(ctx context.Context, shopID string, target
 				COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0) AS total_gross_sales,
 				COUNT(*) AS total_bills_count
 			FROM pos_bills
-			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
+			WHERE shop_id = $1 AND created_at >= $2 AND created_at < $3 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0
 		),
 		khata_summary AS (
 			SELECT
@@ -1474,7 +1474,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 	offset := (page - 1) * limit
 
 	var whereClause strings.Builder
-	whereClause.WriteString("WHERE b.shop_id = $1 AND COALESCE(b.status, 'completed') NOT IN ('cancelled', 'returned')")
+	whereClause.WriteString("WHERE b.shop_id = $1 AND COALESCE(b.status, 'completed') NOT IN ('cancelled', 'returned') AND GREATEST(0, b.total_amount - COALESCE(b.refunded_amount, 0)) > 0")
 	args := []interface{}{shopID}
 	argIdx := 2
 
@@ -1501,7 +1501,7 @@ func (r *POSRepo) ListBills(ctx context.Context, shopID string, page, limit int,
 	todayQuery := `
 		SELECT COUNT(*), COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0)
 		FROM pos_bills
-		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND created_at >= $2 AND created_at < $3
+		WHERE shop_id = $1 AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned') AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0 AND created_at >= $2 AND created_at < $3
 	`
 	if err := r.db.QueryRow(ctx, todayQuery, shopID, startOfToday, endOfToday).Scan(&todayBills, &todaySales); err != nil {
 		r.logger.Error("failed to query today's pos sales summary", zap.Error(err))

@@ -62,11 +62,6 @@ func (s *EODPDFService) GenerateEndOfDayPLPDF(ctx context.Context, shopOwnerUser
 	}
 
 	dateStr := targetDate.Format("2006-01-02")
-	cacheKey := fmt.Sprintf("eod_pdf:%s:%s:%d", shop.ID, dateStr, days)
-	if cachedBytes, found := utils.GetCachedPDF(cacheKey); found {
-		return cachedBytes, nil
-	}
-
 	var summary *dto.DailyCloseReport
 	summary, err = s.posRepo.GetDailyCloseReport(ctx, shop.ID, targetDate)
 	if err != nil {
@@ -104,7 +99,6 @@ func (s *EODPDFService) GenerateEndOfDayPLPDF(ctx context.Context, shopOwnerUser
 		zap.Duration("duration_ms", duration),
 	)
 
-	utils.SetCachedPDF(cacheKey, pdfBytes, 5*time.Minute)
 	return pdfBytes, nil
 }
 
