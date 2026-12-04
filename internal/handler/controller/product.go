@@ -964,6 +964,83 @@ func (c *ProductController) ListMerchantProducts(w http.ResponseWriter, r *http.
 	reuse.Success(w, "Merchant inventory products retrieved successfully", res)
 }
 
+// StartProductBackup starts a concurrent background job to export all shop products in CSV, XLSX, or PDF.
+func (c *ProductController) StartProductBackup(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req struct {
+		Format string `json:"format"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		req.Format = r.URL.Query().Get("format")
+	}
+	if strings.TrimSpace(req.Format) == "" {
+		req.Format = "csv"
+	}
+
+	job, err := c.productService.StartProductBackupJob(r.Context(), claims.UserID, req.Format)
+	if err != nil {
+		if errors.Is(err, services.ErrShopNotFound) {
+			reuse.Error(w, http.StatusNotFound, "you do not have a registered shop")
+			return
+		}
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	reuse.JSON(w, http.StatusAccepted, map[string]interface{}{
+		"success": true,
+		"message": "Product backup started in background",
+		"data":    job,
+	})
+}
+
+// GetProductBackupStatus polls the status of a background product backup job.
+func (c *ProductController) GetProductBackupStatus(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	jobID := chi.URLParam(r, "jobId")
+	job, err := c.productService.GetProductBackupStatus(claims.UserID, jobID)
+	if err != nil {
+		reuse.Error(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	reuse.Success(w, "Backup job status", job)
+}
+
+// DownloadProductBackup streams the completed backup file (CSV, XLSX, or PDF) to the merchant.
+func (c *ProductController) DownloadProductBackup(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	jobID := chi.URLParam(r, "jobId")
+	data, filename, contentType, err := c.productService.GetProductBackupFile(claims.UserID, jobID)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 func getMapFloat(m map[string]interface{}, keys ...string) float64 {
 	for _, k := range keys {
 		if val, exists := m[k]; exists && val != nil {

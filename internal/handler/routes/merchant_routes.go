@@ -78,6 +78,9 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 		r.Use(middleware.RequireRole("merchant", "shop_owner", "staff", "admin"))
 
 		r.Get("/products", pc.ListMerchantProducts)
+		r.Post("/products/backup", pc.StartProductBackup)
+		r.Get("/products/backup/{jobId}", pc.GetProductBackupStatus)
+		r.Get("/products/backup/{jobId}/download", pc.DownloadProductBackup)
 		r.Get("/categories", catc.ListMyShopCategories)
 		r.Post("/categories", catc.CreateShopCategory)
 		r.Put("/categories/{id}", catc.UpdateShopCategory)
