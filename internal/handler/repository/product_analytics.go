@@ -910,29 +910,30 @@ func (r *ProductRepo) FindActiveProductsByTokens(ctx context.Context, shopID str
 // GetDukaanPulseMetrics computes pre-aggregated headline sales, a 7-day trend series,
 // and inventory/khata operational counts directly in PostgreSQL.
 func (r *ProductRepo) GetDukaanPulseMetrics(ctx context.Context, shopID string, now time.Time) (*dto.PulseHeadline, []dto.PulseDayPoint, *dto.PulseOperations, error) {
-	refDate := now.Format("2006-01-02")
+	nowIST := now.In(utils.IndianLocation)
+	refDate := nowIST.Format("2006-01-02")
+	startToday, _ := utils.IndianDayBounds(nowIST)
+	startYesterday := startToday.AddDate(0, 0, -1)
+	startMonth := time.Date(nowIST.Year(), nowIST.Month(), 1, 0, 0, 0, 0, utils.IndianLocation).UTC()
+	startPrevMonth := time.Date(nowIST.Year(), nowIST.Month()-1, 1, 0, 0, 0, 0, utils.IndianLocation).UTC()
 
-	// 1. Headline sales rollup (Today, Yesterday, Current Month, Previous Month)
-	// BUG-FIX: Use (created_at AT TIME ZONE 'Asia/Kolkata')::date so IST midnight boundary is respected.
-	// Previously created_at::date compared UTC date — bills from 00:00–05:30 IST were missed in "today".
-	// Month boundaries also converted to IST so month rollup matches what user sees on their device.
 	headlineQuery := `
 		SELECT
-			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date THEN total_amount ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date THEN total_amount - total_cost ELSE 0 END), 0),
-			COUNT(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = $2::date THEN 1 END),
-			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata')::date = ($2::date - INTERVAL '1 day')::date THEN total_amount ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' THEN total_amount ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata') >= date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' THEN total_amount - total_cost ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN (created_at AT TIME ZONE 'Asia/Kolkata') >= (date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month') AT TIME ZONE 'Asia/Kolkata'
-			                   AND (created_at AT TIME ZONE 'Asia/Kolkata') < date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata' THEN total_amount ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN created_at >= $2 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN created_at >= $2 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) - total_cost ELSE 0 END), 0),
+			COUNT(CASE WHEN created_at >= $2 THEN 1 END),
+			COALESCE(SUM(CASE WHEN created_at >= $3 AND created_at < $2 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN created_at >= $4 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN created_at >= $4 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) - total_cost ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN created_at >= $5 AND created_at < $4 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) ELSE 0 END), 0)
 		FROM pos_bills
 		WHERE shop_id = $1
-		  AND COALESCE(status, '') <> 'cancelled'
-		  AND created_at >= (date_trunc('month', $2::date AT TIME ZONE 'Asia/Kolkata') - INTERVAL '1 month') AT TIME ZONE 'Asia/Kolkata'
+		  AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
+		  AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0
+		  AND created_at >= $5
 	`
 	headline := &dto.PulseHeadline{}
-	if err := r.db.QueryRow(ctx, headlineQuery, shopID, refDate).Scan(
+	if err := r.db.QueryRow(ctx, headlineQuery, shopID, startToday, startYesterday, startMonth, startPrevMonth).Scan(
 		&headline.TodayRevenue,
 		&headline.TodayProfit,
 		&headline.TodayBills,

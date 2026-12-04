@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"shopMe/internal/handler/dto"
+	"shopMe/internal/utils"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,11 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 	}
 	prevTo := fromDate.AddDate(0, 0, -1)
 	prevFrom := prevTo.AddDate(0, 0, -(periodDays - 1))
+
+	startUTC, _ := utils.UserDayBounds(fromDate, utils.IndianLocation)
+	_, endUTC := utils.UserDayBounds(toDate, utils.IndianLocation)
+	prevStartUTC, _ := utils.UserDayBounds(prevFrom, utils.IndianLocation)
+	_, prevEndUTC := utils.UserDayBounds(prevTo, utils.IndianLocation)
 
 	res := &dto.ShopIntelligenceResponse{
 		FromDate:         fromDate.Format("2006-01-02"),
@@ -58,15 +64,28 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 			WITH curr_bills AS (
 				SELECT
 					COUNT(*)::int AS total_bills,
-					COALESCE(SUM(total_amount), 0.0) AS revenue,
-					COALESCE(SUM(total_cost), 0.0) AS cost,
-					COALESCE(SUM(CASE WHEN LOWER(payment_method) = 'cash' THEN total_amount WHEN LOWER(payment_method) = 'split' THEN COALESCE(cash_amount, 0) ELSE 0 END), 0.0) AS cash_sales,
-					COALESCE(SUM(CASE WHEN LOWER(payment_method) IN ('upi', 'online', 'card') THEN total_amount WHEN LOWER(payment_method) = 'split' THEN COALESCE(online_amount, 0) ELSE 0 END), 0.0) AS upi_sales,
-					COALESCE(SUM(CASE WHEN LOWER(payment_method) IN ('khata', 'credit', 'udhar') THEN total_amount WHEN LOWER(payment_method) = 'split' THEN COALESCE(khata_amount, 0) ELSE 0 END), 0.0) AS khata_sales
+					COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0.0) AS revenue,
+					COALESCE(SUM(total_cost * CASE WHEN total_amount > 0 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) / total_amount ELSE 1.0 END), 0.0) AS cost,
+					COALESCE(SUM(CASE
+						WHEN LOWER(payment_method) = 'cash' THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0))
+						WHEN LOWER(payment_method) = 'split' THEN GREATEST(0, COALESCE(cash_amount, 0) - COALESCE(refunded_amount, 0))
+						ELSE 0
+					END), 0.0) AS cash_sales,
+					COALESCE(SUM(CASE
+						WHEN LOWER(payment_method) IN ('upi', 'online', 'card') THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0))
+						WHEN LOWER(payment_method) = 'split' THEN COALESCE(online_amount, 0) * CASE WHEN total_amount > 0 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) / total_amount ELSE 1.0 END
+						ELSE 0
+					END), 0.0) AS upi_sales,
+					COALESCE(SUM(CASE
+						WHEN LOWER(payment_method) IN ('khata', 'credit', 'udhar') THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0))
+						WHEN LOWER(payment_method) = 'split' THEN COALESCE(khata_amount, 0) * CASE WHEN total_amount > 0 THEN GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) / total_amount ELSE 1.0 END
+						ELSE 0
+					END), 0.0) AS khata_sales
 				FROM pos_bills
 				WHERE shop_id = $1
-				  AND COALESCE(status, '') <> 'cancelled'
-				  AND (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date
+				  AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
+				  AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0
+				  AND created_at >= $4 AND created_at < $5
 			),
 			curr_exp AS (
 				SELECT
@@ -77,11 +96,12 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 				  AND expense_date::date BETWEEN $2::date AND $3::date
 			),
 			prev_bills AS (
-				SELECT COALESCE(SUM(total_amount), 0.0) AS prev_revenue
+				SELECT COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0.0) AS prev_revenue
 				FROM pos_bills
 				WHERE shop_id = $1
-				  AND COALESCE(status, '') <> 'cancelled'
-				  AND (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $4::date AND $5::date
+				  AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
+				  AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0
+				  AND created_at >= $6 AND created_at < $7
 			)
 			SELECT
 				cb.total_bills, cb.revenue, cb.cost, cb.cash_sales, cb.upi_sales, cb.khata_sales,
@@ -96,7 +116,7 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 			totExp, cExp float64
 			prevRev      float64
 		)
-		err := r.db.QueryRow(ctx, query, shopID, fromDate.Format("2006-01-02"), toDate.Format("2006-01-02"), prevFrom.Format("2006-01-02"), prevTo.Format("2006-01-02")).
+		err := r.db.QueryRow(ctx, query, shopID, fromDate.Format("2006-01-02"), toDate.Format("2006-01-02"), startUTC, endUTC, prevStartUTC, prevEndUTC).
 			Scan(&totalBills, &rev, &cost, &cashS, &upiS, &khataS, &totExp, &cExp, &prevRev)
 		if err != nil {
 			pnlErr = err
@@ -340,16 +360,18 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 		defer wg.Done()
 		hourQuery := `
 			SELECT
-				EXTRACT(HOUR FROM (created_at AT TIME ZONE 'Asia/Kolkata'))::int AS hr,
+				EXTRACT(HOUR FROM (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata'))::int AS hr,
 				COUNT(*)::int AS cnt,
-				COALESCE(SUM(total_amount), 0.0) AS rev
+				COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0.0) AS rev
 			FROM pos_bills
-			WHERE shop_id = $1 AND COALESCE(status, '') <> 'cancelled'
-			  AND (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date
+			WHERE shop_id = $1
+			  AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
+			  AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0
+			  AND created_at >= $2 AND created_at < $3
 			GROUP BY hr
 			ORDER BY cnt DESC, hr ASC
 		`
-		hRows, err := r.db.Query(ctx, hourQuery, shopID, fromDate.Format("2006-01-02"), toDate.Format("2006-01-02"))
+		hRows, err := r.db.Query(ctx, hourQuery, shopID, startUTC, endUTC)
 		if err != nil {
 			heatmapErr = err
 			return
@@ -366,16 +388,18 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 		dayNames := []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 		dayQuery := `
 			SELECT
-				EXTRACT(DOW FROM (created_at AT TIME ZONE 'Asia/Kolkata'))::int AS dow,
+				EXTRACT(DOW FROM (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata'))::int AS dow,
 				COUNT(*)::int AS cnt,
-				COALESCE(SUM(total_amount), 0.0) AS rev
+				COALESCE(SUM(GREATEST(0, total_amount - COALESCE(refunded_amount, 0))), 0.0) AS rev
 			FROM pos_bills
-			WHERE shop_id = $1 AND COALESCE(status, '') <> 'cancelled'
-			  AND (created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date
+			WHERE shop_id = $1
+			  AND COALESCE(status, 'completed') NOT IN ('cancelled', 'returned')
+			  AND GREATEST(0, total_amount - COALESCE(refunded_amount, 0)) > 0
+			  AND created_at >= $2 AND created_at < $3
 			GROUP BY dow
 			ORDER BY dow ASC
 		`
-		dRows, err := r.db.Query(ctx, dayQuery, shopID, fromDate.Format("2006-01-02"), toDate.Format("2006-01-02"))
+		dRows, err := r.db.Query(ctx, dayQuery, shopID, startUTC, endUTC)
 		if err != nil {
 			return
 		}
