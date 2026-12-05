@@ -948,7 +948,7 @@ func (r *MasterCatalogRepo) ListBarcodeSubmissions(ctx context.Context, status, 
 			COALESCE(p.pack_unit, ''),
 			COALESCE(p.pack_size, 1)::float8,
 			COALESCE(p.weight, 0)::float8,
-			COALESCE(p.hsn_code, p.attributes->>'hsn_code', ''),
+			COALESCE(NULLIF(p.hsn_code, ''), p.attributes->>'hsn_code', ''),
 			COALESCE(p.gst_rate, 0)::float8,
 			COALESCE(p.is_tax_inclusive, true),
 			COALESCE(p.track_expiry, false),
@@ -1023,7 +1023,7 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 				COALESCE(p.pack_unit, ''),
 				COALESCE(p.pack_size, 1)::float8,
 				COALESCE(p.weight, 0)::float8,
-				COALESCE(p.hsn_code, p.attributes->>'hsn_code', ''),
+				COALESCE(NULLIF(p.hsn_code, ''), p.attributes->>'hsn_code', ''),
 				COALESCE(p.gst_rate, 0)::float8,
 				COALESCE(p.is_tax_inclusive, true),
 				COALESCE(p.track_expiry, false),
@@ -1110,6 +1110,9 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 		}
 
 		attrs = sanitizeCatalogAttributes(attrs)
+		if imgs == nil {
+			imgs = []string{}
+		}
 		primaryImg := ""
 		if len(imgs) > 0 {
 			primaryImg = imgs[0]
@@ -1117,55 +1120,81 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 		imgsJSON, _ := json.Marshal(imgs)
 		attrsJSON, _ := json.Marshal(attrs)
 
-		upsertQ := `
-			INSERT INTO master_catalog_products (
-				barcode, name, brand, category, unit, base_unit, pack_unit, pack_size, weight,
-				mrp, selling_price, description, image_url, images, attributes,
-				hsn_code, gst_rate, is_tax_inclusive, track_expiry,
-				source, trust_score, is_verified, is_barcode_approved, approval_status,
-				source_shop_id, source_product_id, updated_at
-			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, $9,
-				0, 0, $10, $11, $12, $13,
-				$14, $15, $16, $17,
-				'merchant_approved', 100, true, true, 'approved',
-				$18, $19, NOW()
-			)
-			ON CONFLICT (barcode) DO UPDATE SET
-				name = EXCLUDED.name,
-				brand = EXCLUDED.brand,
-				category = EXCLUDED.category,
-				unit = EXCLUDED.unit,
-				base_unit = EXCLUDED.base_unit,
-				pack_unit = EXCLUDED.pack_unit,
-				pack_size = EXCLUDED.pack_size,
-				weight = EXCLUDED.weight,
-				mrp = 0,
-				selling_price = 0,
-				description = EXCLUDED.description,
-				image_url = EXCLUDED.image_url,
-				images = EXCLUDED.images,
-				attributes = EXCLUDED.attributes,
-				hsn_code = EXCLUDED.hsn_code,
-				gst_rate = EXCLUDED.gst_rate,
-				is_tax_inclusive = EXCLUDED.is_tax_inclusive,
-				track_expiry = EXCLUDED.track_expiry,
-				is_verified = true,
-				is_barcode_approved = true,
-				approval_status = 'approved',
-				source_shop_id = EXCLUDED.source_shop_id,
-				source_product_id = EXCLUDED.source_product_id,
-				deleted_at = NULL,
-				updated_at = NOW()
-			RETURNING id, created_at, updated_at;
-		`
-		if err := tx.QueryRow(ctx, upsertQ,
-			cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
-			desc, primaryImg, imgsJSON, attrsJSON,
-			hsn, gstRate, isTaxInc, trackExp,
-			shopID, productID,
-		).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
-			return err
+		// Normalize barcode lookup against idx_master_catalog_barcode_clean (TRIM(LOWER(barcode)))
+		var existingMasterID string
+		_ = tx.QueryRow(ctx, `SELECT id FROM master_catalog_products WHERE TRIM(LOWER(barcode)) = TRIM(LOWER($1)) AND deleted_at IS NULL LIMIT 1 FOR UPDATE`, cleanBarcode).Scan(&existingMasterID)
+
+		if existingMasterID != "" {
+			updateMasterQ := `
+				UPDATE master_catalog_products SET
+					barcode = $2, name = $3, brand = $4, category = $5, unit = $6,
+					base_unit = $7, pack_unit = $8, pack_size = $9, weight = $10,
+					mrp = 0, selling_price = 0, description = $11, image_url = $12,
+					images = $13, attributes = $14, hsn_code = $15, gst_rate = $16,
+					is_tax_inclusive = $17, track_expiry = $18,
+					is_verified = true, is_barcode_approved = true, approval_status = 'approved',
+					source_shop_id = $19, source_product_id = $20, updated_at = NOW()
+				WHERE id = $1
+				RETURNING id, created_at, updated_at;
+			`
+			if err := tx.QueryRow(ctx, updateMasterQ,
+				existingMasterID, cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
+				desc, primaryImg, imgsJSON, attrsJSON, hsn, gstRate, isTaxInc, trackExp,
+				shopID, productID,
+			).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
+				return err
+			}
+		} else {
+			upsertQ := `
+				INSERT INTO master_catalog_products (
+					barcode, name, brand, category, unit, base_unit, pack_unit, pack_size, weight,
+					mrp, selling_price, description, image_url, images, attributes,
+					hsn_code, gst_rate, is_tax_inclusive, track_expiry,
+					source, trust_score, is_verified, is_barcode_approved, approval_status,
+					source_shop_id, source_product_id, updated_at
+				) VALUES (
+					$1, $2, $3, $4, $5, $6, $7, $8, $9,
+					0, 0, $10, $11, $12, $13,
+					$14, $15, $16, $17,
+					'merchant_approved', 100, true, true, 'approved',
+					$18, $19, NOW()
+				)
+				ON CONFLICT (barcode) DO UPDATE SET
+					name = EXCLUDED.name,
+					brand = EXCLUDED.brand,
+					category = EXCLUDED.category,
+					unit = EXCLUDED.unit,
+					base_unit = EXCLUDED.base_unit,
+					pack_unit = EXCLUDED.pack_unit,
+					pack_size = EXCLUDED.pack_size,
+					weight = EXCLUDED.weight,
+					mrp = 0,
+					selling_price = 0,
+					description = EXCLUDED.description,
+					image_url = EXCLUDED.image_url,
+					images = EXCLUDED.images,
+					attributes = EXCLUDED.attributes,
+					hsn_code = EXCLUDED.hsn_code,
+					gst_rate = EXCLUDED.gst_rate,
+					is_tax_inclusive = EXCLUDED.is_tax_inclusive,
+					track_expiry = EXCLUDED.track_expiry,
+					is_verified = true,
+					is_barcode_approved = true,
+					approval_status = 'approved',
+					source_shop_id = EXCLUDED.source_shop_id,
+					source_product_id = EXCLUDED.source_product_id,
+					deleted_at = NULL,
+					updated_at = NOW()
+				RETURNING id, created_at, updated_at;
+			`
+			if err := tx.QueryRow(ctx, upsertQ,
+				cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
+				desc, primaryImg, imgsJSON, attrsJSON,
+				hsn, gstRate, isTaxInc, trackExp,
+				shopID, productID,
+			).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
+				return err
+			}
 		}
 
 		if _, err := tx.Exec(ctx, `UPDATE products SET barcode_approval_status = 'approved', master_product_id = $2, updated_at = NOW() WHERE id = $1`, productID, approvedItem.ID); err != nil {

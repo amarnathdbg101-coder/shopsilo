@@ -155,6 +155,19 @@ func (s *MasterCatalogService) LookupByBarcode(ctx context.Context, userID, barc
 		approvedCopy := *masterProduct
 		approvedCopy.MRP = 0
 		approvedCopy.SellingPrice = 0
+		if approvedCopy.Attributes != nil {
+			sanitizedAttrs := make(map[string]interface{}, len(approvedCopy.Attributes))
+			for k, v := range approvedCopy.Attributes {
+				kl := strings.ToLower(strings.TrimSpace(k))
+				if kl == "price" || kl == "cost_price" || kl == "costprice" || kl == "floor_price" ||
+					kl == "compare_price" || kl == "mrp" || kl == "wholesale_price" ||
+					kl == "purchase_price" || kl == "kharid_price" || kl == "supplier" || kl == "vendor" {
+					continue
+				}
+				sanitizedAttrs[k] = v
+			}
+			approvedCopy.Attributes = sanitizedAttrs
+		}
 		if len(approvedCopy.Images) == 0 && strings.TrimSpace(approvedCopy.ImageURL) != "" {
 			approvedCopy.Images = []string{approvedCopy.ImageURL}
 		}
