@@ -48,7 +48,7 @@ func CORS(next http.Handler) http.Handler {
 		}
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, X-Device-Fingerprint, X-Idempotency-Key, Idempotency-Key, X-Timezone, X-Timezone-Offset")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, X-Device-Fingerprint, X-Idempotency-Key, Idempotency-Key, X-Timezone, X-Timezone-Offset, Cache-Control, Pragma")
 		w.Header().Set("Access-Control-Expose-Headers", "ETag, Content-Length, Content-Disposition, X-Idempotency-Key")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 
