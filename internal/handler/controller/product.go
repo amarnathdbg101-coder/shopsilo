@@ -383,18 +383,23 @@ func (c *ProductController) List(w http.ResponseWriter, r *http.Request) {
 	if radStr == "" {
 		radStr = query.Get("radius")
 	}
-
-	geo, err := reuse.ParseAndValidateGeoParams(query.Get("lat"), query.Get("lng"), radStr, 10.0, 0.5, 30.0)
-	if err != nil {
-		reuse.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	isAllIndia := strings.EqualFold(query.Get("all_india"), "true") ||
+		strings.EqualFold(radStr, "all") ||
+		strings.EqualFold(radStr, "all_india") ||
+		radStr == "0"
 
 	var lat, lng, radiusKm *float64
-	if geo.HasGeo {
-		lat = geo.Lat
-		lng = geo.Lng
-		radiusKm = geo.RadiusKm
+	if !isAllIndia {
+		geo, err := reuse.ParseAndValidateGeoParams(query.Get("lat"), query.Get("lng"), radStr, 5.0, 0.5, 50.0)
+		if err != nil {
+			reuse.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if geo.HasGeo {
+			lat = geo.Lat
+			lng = geo.Lng
+			radiusKm = geo.RadiusKm
+		}
 	}
 	city := query.Get("city")
 	barcode := strings.TrimSpace(query.Get("barcode"))
@@ -576,7 +581,7 @@ func (c *ProductController) FindNearby(w http.ResponseWriter, r *http.Request) {
 		radStr = query.Get("radius")
 	}
 
-	geo, err := reuse.ParseAndValidateGeoParams(query.Get("lat"), query.Get("lng"), radStr, 10.0, 0.5, 30.0)
+	geo, err := reuse.ParseAndValidateGeoParams(query.Get("lat"), query.Get("lng"), radStr, 5.0, 0.5, 50.0)
 	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
