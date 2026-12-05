@@ -426,6 +426,9 @@ func (c *MasterCatalogController) AdminApproveBarcodeProduct(w http.ResponseWrit
 
 	approved, err := c.catalogService.ApproveProductForBarcode(r.Context(), productID, &editReq)
 	if err != nil {
+		if c.logger != nil {
+			c.logger.Error("failed to approve barcode product", zap.String("product_id", productID), zap.Error(err))
+		}
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

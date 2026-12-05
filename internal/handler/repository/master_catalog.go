@@ -1120,9 +1120,26 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 		imgsJSON, _ := json.Marshal(imgs)
 		attrsJSON, _ := json.Marshal(attrs)
 
-		// Normalize barcode lookup against idx_master_catalog_barcode_clean (TRIM(LOWER(barcode)))
+		// Normalize barcode lookup against idx_master_catalog_barcode (TRIM(LOWER(barcode))), including soft-deleted rows
 		var existingMasterID string
-		_ = tx.QueryRow(ctx, `SELECT id FROM master_catalog_products WHERE TRIM(LOWER(barcode)) = TRIM(LOWER($1)) AND deleted_at IS NULL LIMIT 1 FOR UPDATE`, cleanBarcode).Scan(&existingMasterID)
+		_ = tx.QueryRow(ctx, `SELECT id FROM master_catalog_products WHERE TRIM(LOWER(barcode)) = TRIM(LOWER($1)) LIMIT 1 FOR UPDATE`, cleanBarcode).Scan(&existingMasterID)
+
+		// Guard against VARCHAR column length limits
+		trunc := func(s string, max int) string {
+			r := []rune(strings.TrimSpace(s))
+			if len(r) > max {
+				return string(r[:max])
+			}
+			return string(r)
+		}
+		cleanBarcode = trunc(cleanBarcode, 64)
+		name = trunc(name, 255)
+		brand = trunc(brand, 100)
+		cat = trunc(cat, 100)
+		unit = trunc(unit, 50)
+		baseUnit = trunc(baseUnit, 32)
+		packUnit = trunc(packUnit, 32)
+		hsn = trunc(hsn, 32)
 
 		if existingMasterID != "" {
 			updateMasterQ := `
@@ -1133,7 +1150,7 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 					images = $13, attributes = $14, hsn_code = $15, gst_rate = $16,
 					is_tax_inclusive = $17, track_expiry = $18,
 					is_verified = true, is_barcode_approved = true, approval_status = 'approved',
-					source_shop_id = $19, source_product_id = $20, updated_at = NOW()
+					source_shop_id = $19, source_product_id = $20, deleted_at = NULL, updated_at = NOW()
 				WHERE id = $1
 				RETURNING id, created_at, updated_at;
 			`
