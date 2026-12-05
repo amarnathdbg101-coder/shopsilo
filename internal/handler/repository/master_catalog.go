@@ -1159,10 +1159,10 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 				desc, primaryImg, imgsJSON, attrsJSON, hsn, gstRate, isTaxInc, trackExp,
 				shopID, productID,
 			).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
-				return err
+				return fmt.Errorf("update master catalog: %w", err)
 			}
 		} else {
-			upsertQ := `
+			insertQ := `
 				INSERT INTO master_catalog_products (
 					barcode, name, brand, category, unit, base_unit, pack_unit, pack_size, weight,
 					mrp, selling_price, description, image_url, images, attributes,
@@ -1176,46 +1176,20 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 					'merchant_approved', 100, true, true, 'approved',
 					$18, $19, NOW()
 				)
-				ON CONFLICT (barcode) DO UPDATE SET
-					name = EXCLUDED.name,
-					brand = EXCLUDED.brand,
-					category = EXCLUDED.category,
-					unit = EXCLUDED.unit,
-					base_unit = EXCLUDED.base_unit,
-					pack_unit = EXCLUDED.pack_unit,
-					pack_size = EXCLUDED.pack_size,
-					weight = EXCLUDED.weight,
-					mrp = 0,
-					selling_price = 0,
-					description = EXCLUDED.description,
-					image_url = EXCLUDED.image_url,
-					images = EXCLUDED.images,
-					attributes = EXCLUDED.attributes,
-					hsn_code = EXCLUDED.hsn_code,
-					gst_rate = EXCLUDED.gst_rate,
-					is_tax_inclusive = EXCLUDED.is_tax_inclusive,
-					track_expiry = EXCLUDED.track_expiry,
-					is_verified = true,
-					is_barcode_approved = true,
-					approval_status = 'approved',
-					source_shop_id = EXCLUDED.source_shop_id,
-					source_product_id = EXCLUDED.source_product_id,
-					deleted_at = NULL,
-					updated_at = NOW()
 				RETURNING id, created_at, updated_at;
 			`
-			if err := tx.QueryRow(ctx, upsertQ,
+			if err := tx.QueryRow(ctx, insertQ,
 				cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
 				desc, primaryImg, imgsJSON, attrsJSON,
 				hsn, gstRate, isTaxInc, trackExp,
 				shopID, productID,
 			).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
-				return err
+				return fmt.Errorf("insert master catalog: %w", err)
 			}
 		}
 
 		if _, err := tx.Exec(ctx, `UPDATE products SET barcode_approval_status = 'approved', master_product_id = $2, updated_at = NOW() WHERE id = $1`, productID, approvedItem.ID); err != nil {
-			return err
+			return fmt.Errorf("update product approval status: %w", err)
 		}
 
 		approvedItem.Barcode = cleanBarcode
