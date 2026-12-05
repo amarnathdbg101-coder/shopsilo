@@ -1147,7 +1147,7 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 					barcode = $2, name = $3, brand = $4, category = $5, unit = $6,
 					base_unit = $7, pack_unit = $8, pack_size = $9, weight = $10,
 					mrp = 0, selling_price = 0, description = $11, image_url = $12,
-					images = $13, attributes = $14, hsn_code = $15, gst_rate = $16,
+					images = $13::jsonb, attributes = $14::jsonb, hsn_code = $15, gst_rate = $16,
 					is_tax_inclusive = $17, track_expiry = $18,
 					is_verified = true, is_barcode_approved = true, approval_status = 'approved',
 					source_shop_id = $19, source_product_id = $20, deleted_at = NULL, updated_at = NOW()
@@ -1156,7 +1156,7 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 			`
 			if err := tx.QueryRow(ctx, updateMasterQ,
 				existingMasterID, cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
-				desc, primaryImg, imgsJSON, attrsJSON, hsn, gstRate, isTaxInc, trackExp,
+				desc, primaryImg, string(imgsJSON), string(attrsJSON), hsn, gstRate, isTaxInc, trackExp,
 				shopID, productID,
 			).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
 				return fmt.Errorf("update master catalog: %w", err)
@@ -1171,7 +1171,7 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 					source_shop_id, source_product_id, updated_at
 				) VALUES (
 					$1, $2, $3, $4, $5, $6, $7, $8, $9,
-					0, 0, $10, $11, $12, $13,
+					0, 0, $10, $11, $12::jsonb, $13::jsonb,
 					$14, $15, $16, $17,
 					'merchant_approved', 100, true, true, 'approved',
 					$18, $19, NOW()
@@ -1180,7 +1180,7 @@ func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, produc
 			`
 			if err := tx.QueryRow(ctx, insertQ,
 				cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
-				desc, primaryImg, imgsJSON, attrsJSON,
+				desc, primaryImg, string(imgsJSON), string(attrsJSON),
 				hsn, gstRate, isTaxInc, trackExp,
 				shopID, productID,
 			).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
