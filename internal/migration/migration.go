@@ -219,14 +219,14 @@ func EnsureSchemaColumns(pool *pgxpool.Pool) {
 			source VARCHAR(50) NOT NULL DEFAULT 'crowdsourced',
 			created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
-		);,
-		CREATE UNIQUE INDEX IF NOT EXISTS idx_master_catalog_barcode ON master_catalog_products (TRIM(LOWER(barcode)));,
-		CREATE INDEX IF NOT EXISTS idx_master_catalog_brand ON master_catalog_products (TRIM(LOWER(brand)));,
-		CREATE INDEX IF NOT EXISTS idx_master_catalog_category ON master_catalog_products (category);,
-		ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS scan_count INT DEFAULT 1;,
-		ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS trust_score INT DEFAULT 100;,
-		ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;,
-		CREATE INDEX IF NOT EXISTS idx_master_catalog_attributes ON master_catalog_products USING GIN (attributes);,
+		);
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_master_catalog_barcode ON master_catalog_products (TRIM(LOWER(barcode)));
+		CREATE INDEX IF NOT EXISTS idx_master_catalog_brand ON master_catalog_products (TRIM(LOWER(brand)));
+		CREATE INDEX IF NOT EXISTS idx_master_catalog_category ON master_catalog_products (category);
+		ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS scan_count INT DEFAULT 1;
+		ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS trust_score INT DEFAULT 100;
+		ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;
+		CREATE INDEX IF NOT EXISTS idx_master_catalog_attributes ON master_catalog_products USING GIN (attributes);
 
 		CREATE TABLE IF NOT EXISTS pos_parked_bills (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -960,6 +960,8 @@ func EnsureSchemaColumns(pool *pgxpool.Pool) {
 		"CREATE INDEX IF NOT EXISTS idx_products_shop_missing_cost ON products(shop_id) WHERE is_active = true AND COALESCE(cost_price, 0) <= 0;",
 
 		// 000048: Crowdsourced Barcode Fast-Add with Strict Admin Approval Gate
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}'::jsonb;",
+		"CREATE INDEX IF NOT EXISTS idx_master_catalog_attributes ON master_catalog_products USING GIN (attributes);",
 		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS images JSONB NOT NULL DEFAULT '[]'::jsonb;",
 		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS weight DOUBLE PRECISION NOT NULL DEFAULT 0;",
 		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS base_unit VARCHAR(32) NOT NULL DEFAULT '';",
