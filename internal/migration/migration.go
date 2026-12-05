@@ -958,6 +958,21 @@ func EnsureSchemaColumns(pool *pgxpool.Pool) {
 		"ALTER TABLE product_returns ADD COLUMN IF NOT EXISTS redeemed_at TIMESTAMPTZ;",
 		"CREATE INDEX IF NOT EXISTS idx_product_returns_credit_note ON product_returns(shop_id, credit_note_code) WHERE credit_note_code IS NOT NULL AND credit_note_code <> '';",
 		"CREATE INDEX IF NOT EXISTS idx_products_shop_missing_cost ON products(shop_id) WHERE is_active = true AND COALESCE(cost_price, 0) <= 0;",
+
+		// 000048: Crowdsourced Barcode Fast-Add with Strict Admin Approval Gate
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS images JSONB NOT NULL DEFAULT '[]'::jsonb;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS weight DOUBLE PRECISION NOT NULL DEFAULT 0;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS base_unit VARCHAR(32) NOT NULL DEFAULT '';",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS pack_unit VARCHAR(32) NOT NULL DEFAULT '';",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS pack_size NUMERIC(10, 3) NOT NULL DEFAULT 1;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS is_tax_inclusive BOOLEAN NOT NULL DEFAULT true;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS track_expiry BOOLEAN NOT NULL DEFAULT false;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS is_barcode_approved BOOLEAN NOT NULL DEFAULT true;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS approval_status VARCHAR(24) NOT NULL DEFAULT 'approved';",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS source_shop_id UUID;",
+		"ALTER TABLE master_catalog_products ADD COLUMN IF NOT EXISTS source_product_id UUID;",
+		"ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode_approval_status VARCHAR(24) NOT NULL DEFAULT 'none';",
+		"CREATE INDEX IF NOT EXISTS idx_products_barcode_approval_status ON products(barcode_approval_status) WHERE deleted_at IS NULL;",
 	}
 
 	for _, q := range queries {

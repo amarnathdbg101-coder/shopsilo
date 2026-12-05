@@ -71,22 +71,33 @@ func (r *MasterCatalogRepo) FindByBarcode(ctx context.Context, barcode string) (
 		SELECT 
 			id, barcode, name, brand, category, unit, mrp, selling_price,
 			COALESCE(description, ''), COALESCE(image_url, ''),
+			COALESCE(images, '[]'::jsonb), COALESCE(attributes, '{}'::jsonb),
+			COALESCE(weight, 0), COALESCE(base_unit, ''), COALESCE(pack_unit, ''), COALESCE(pack_size, 1),
+			COALESCE(is_tax_inclusive, true), COALESCE(track_expiry, false),
 			COALESCE(hsn_code, ''), gst_rate, source, trust_score, is_verified,
+			COALESCE(is_barcode_approved, true), COALESCE(approval_status, 'approved'),
 			scan_count, created_at, updated_at
 		FROM master_catalog_products
 		WHERE (
 			TRIM(LOWER(barcode)) = ANY($1)
 			OR TRIM(LOWER(REPLACE(REPLACE(barcode, '-', ''), '_', ''))) = ANY($1)
 		) AND deleted_at IS NULL
+		  AND COALESCE(is_barcode_approved, true) = true
+		  AND COALESCE(approval_status, 'approved') = 'approved'
 		ORDER BY scan_count DESC, is_verified DESC
 		LIMIT 1;
 	`
 
 	var p model.MasterCatalogProduct
+	var rawImages, rawAttrs []byte
 	err := r.db.QueryRow(ctx, query, lowerVariants).Scan(
 		&p.ID, &p.Barcode, &p.Name, &p.Brand, &p.Category, &p.Unit, &p.MRP, &p.SellingPrice,
-		&p.Description, &p.ImageURL, &p.HSNCode, &p.GSTRate, &p.Source, &p.TrustScore,
-		&p.IsVerified, &p.ScanCount, &p.CreatedAt, &p.UpdatedAt,
+		&p.Description, &p.ImageURL, &rawImages, &rawAttrs,
+		&p.Weight, &p.BaseUnit, &p.PackUnit, &p.PackSize,
+		&p.IsTaxInclusive, &p.TrackExpiry,
+		&p.HSNCode, &p.GSTRate, &p.Source, &p.TrustScore,
+		&p.IsVerified, &p.IsBarcodeApproved, &p.ApprovalStatus,
+		&p.ScanCount, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -94,6 +105,12 @@ func (r *MasterCatalogRepo) FindByBarcode(ctx context.Context, barcode string) (
 		}
 		r.logger.Error("master catalog barcode lookup query failed", zap.Error(err), zap.String("barcode", cleanBarcode))
 		return nil, err
+	}
+	if len(rawImages) > 0 {
+		_ = json.Unmarshal(rawImages, &p.Images)
+	}
+	if len(rawAttrs) > 0 {
+		_ = json.Unmarshal(rawAttrs, &p.Attributes)
 	}
 
 	// Store in in-memory hot cache for instant future hits
@@ -853,6 +870,397 @@ func (r *MasterCatalogRepo) AdminUpdateStoreProduct(ctx context.Context, product
 	}
 	if res.RowsAffected() == 0 {
 		return errors.New("product not found")
+	}
+	return nil
+}
+
+// sanitizeCatalogAttributes strips merchant-private pricing/supplier keys before storing in global catalog.
+func sanitizeCatalogAttributes(attrs map[string]interface{}) map[string]interface{} {
+	if attrs == nil {
+		return map[string]interface{}{}
+	}
+	cleaned := make(map[string]interface{}, len(attrs))
+	blocked := map[string]bool{
+		"price": true, "cost_price": true, "costprice": true, "floor_price": true,
+		"floorprice": true, "compare_price": true, "mrp": true, "cogs": true,
+		"wholesale_price": true, "purchase_price": true, "kharid_price": true,
+		"supplier": true, "vendor": true, "dealer": true, "reorder_point": true,
+		"sku": true, "internal_id": true,
+	}
+	for k, v := range attrs {
+		if blocked[strings.ToLower(strings.TrimSpace(k))] {
+			continue
+		}
+		cleaned[k] = v
+	}
+	return cleaned
+}
+
+// ListBarcodeSubmissions lists merchant-uploaded products that have a barcode for Admin approval/rejection.
+func (r *MasterCatalogRepo) ListBarcodeSubmissions(ctx context.Context, status, search string, limit, offset int) ([]*model.BarcodeSubmissionItem, int64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var conds []string
+	var args []interface{}
+	argIdx := 1
+
+	conds = append(conds, "p.deleted_at IS NULL")
+	conds = append(conds, "(TRIM(COALESCE(p.sku, '')) <> '' OR TRIM(COALESCE(p.attributes->>'barcode', '')) <> '')")
+
+	cleanStatus := strings.ToLower(strings.TrimSpace(status))
+	if cleanStatus == "" || cleanStatus == "pending" {
+		conds = append(conds, "COALESCE(p.barcode_approval_status, 'none') IN ('none', 'pending')")
+	} else if cleanStatus != "all" {
+		conds = append(conds, fmt.Sprintf("COALESCE(p.barcode_approval_status, 'none') = $%d", argIdx))
+		args = append(args, cleanStatus)
+		argIdx++
+	}
+
+	if q := strings.TrimSpace(search); q != "" {
+		conds = append(conds, fmt.Sprintf("(p.name ILIKE $%d OR COALESCE(p.sku, '') ILIKE $%d OR COALESCE(p.attributes->>'barcode', '') ILIKE $%d OR s.name ILIKE $%d)", argIdx, argIdx, argIdx, argIdx))
+		args = append(args, "%"+q+"%")
+		argIdx++
+	}
+
+	whereSQL := strings.Join(conds, " AND ")
+
+	var total int64
+	countQ := fmt.Sprintf(`SELECT COUNT(*) FROM products p JOIN shops s ON s.id = p.shop_id WHERE %s`, whereSQL)
+	if err := r.db.QueryRow(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	listQ := fmt.Sprintf(`
+		SELECT
+			p.id, p.shop_id, COALESCE(s.name, ''),
+			COALESCE(NULLIF(TRIM(p.attributes->>'barcode'), ''), TRIM(p.sku), '') AS barcode,
+			p.name,
+			COALESCE(p.attributes->>'brand', ''),
+			COALESCE(c.name, p.attributes->>'category_name', 'General Store'),
+			COALESCE(p.description, ''),
+			COALESCE(NULLIF(p.base_unit, ''), NULLIF(p.attributes->>'unit', ''), 'piece'),
+			COALESCE(p.base_unit, 'pcs'),
+			COALESCE(p.pack_unit, ''),
+			COALESCE(p.pack_size, 1)::float8,
+			COALESCE(p.weight, 0)::float8,
+			COALESCE(p.hsn_code, p.attributes->>'hsn_code', ''),
+			COALESCE(p.gst_rate, 0)::float8,
+			COALESCE(p.is_tax_inclusive, true),
+			COALESCE(p.track_expiry, false),
+			COALESCE(p.images, '[]'::jsonb),
+			COALESCE(p.attributes, '{}'::jsonb),
+			COALESCE(p.barcode_approval_status, 'none'),
+			p.created_at
+		FROM products p
+		JOIN shops s ON s.id = p.shop_id
+		LEFT JOIN categories c ON c.id = p.category_id
+		WHERE %s
+		ORDER BY p.created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, argIdx, argIdx+1)
+	args = append(args, limit, offset)
+
+	rows, err := r.db.Query(ctx, listQ, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var items []*model.BarcodeSubmissionItem
+	for rows.Next() {
+		var item model.BarcodeSubmissionItem
+		var rawImages, rawAttrs []byte
+		if err := rows.Scan(
+			&item.ProductID, &item.ShopID, &item.ShopName, &item.Barcode,
+			&item.Name, &item.Brand, &item.Category, &item.Description,
+			&item.Unit, &item.BaseUnit, &item.PackUnit, &item.PackSize, &item.Weight,
+			&item.HSNCode, &item.GSTRate, &item.IsTaxInclusive, &item.TrackExpiry,
+			&rawImages, &rawAttrs, &item.BarcodeApprovalStatus, &item.CreatedAt,
+		); err != nil {
+			continue
+		}
+		if len(rawImages) > 0 {
+			_ = json.Unmarshal(rawImages, &item.Images)
+		}
+		if len(rawAttrs) > 0 {
+			var attrs map[string]interface{}
+			if json.Unmarshal(rawAttrs, &attrs) == nil {
+				item.Attributes = sanitizeCatalogAttributes(attrs)
+			}
+		}
+		items = append(items, &item)
+	}
+	return items, total, nil
+}
+
+// ApproveProductForBarcode promotes a merchant product (with optional Admin edits) into master_catalog_products
+// with prices strictly zeroed out and is_barcode_approved = true inside an ACID transaction.
+func (r *MasterCatalogRepo) ApproveProductForBarcode(ctx context.Context, productID string, edit *model.ApproveBarcodeRequest) (*model.MasterCatalogProduct, error) {
+	var approvedItem model.MasterCatalogProduct
+	var approvedBarcode string
+
+	err := utils.WithTx(ctx, r.db, func(tx pgx.Tx) error {
+		var shopID, barcode, name, brand, cat, desc, unit, baseUnit, packUnit, hsn string
+		var packSize, weight, gstRate float64
+		var isTaxInc, trackExp bool
+		var rawImages, rawAttrs []byte
+
+		q := `
+			SELECT
+				p.shop_id,
+				COALESCE(NULLIF(TRIM(p.attributes->>'barcode'), ''), TRIM(p.sku), ''),
+				p.name,
+				COALESCE(p.attributes->>'brand', ''),
+				COALESCE(c.name, p.attributes->>'category_name', 'General Store'),
+				COALESCE(p.description, ''),
+				COALESCE(NULLIF(p.base_unit, ''), NULLIF(p.attributes->>'unit', ''), 'piece'),
+				COALESCE(p.base_unit, 'pcs'),
+				COALESCE(p.pack_unit, ''),
+				COALESCE(p.pack_size, 1)::float8,
+				COALESCE(p.weight, 0)::float8,
+				COALESCE(p.hsn_code, p.attributes->>'hsn_code', ''),
+				COALESCE(p.gst_rate, 0)::float8,
+				COALESCE(p.is_tax_inclusive, true),
+				COALESCE(p.track_expiry, false),
+				COALESCE(p.images, '[]'::jsonb),
+				COALESCE(p.attributes, '{}'::jsonb)
+			FROM products p
+			LEFT JOIN categories c ON c.id = p.category_id
+			WHERE p.id = $1 AND p.deleted_at IS NULL
+			FOR UPDATE OF p;
+		`
+		if err := tx.QueryRow(ctx, q, productID).Scan(
+			&shopID, &barcode, &name, &brand, &cat, &desc,
+			&unit, &baseUnit, &packUnit, &packSize, &weight,
+			&hsn, &gstRate, &isTaxInc, &trackExp, &rawImages, &rawAttrs,
+		); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errors.New("product not found")
+			}
+			return err
+		}
+
+		cleanBarcode := utils.CleanBarcode(barcode)
+		if cleanBarcode == "" {
+			return errors.New("product does not have a valid barcode")
+		}
+		approvedBarcode = cleanBarcode
+
+		var imgs []string
+		if len(rawImages) > 0 {
+			_ = json.Unmarshal(rawImages, &imgs)
+		}
+		var attrs map[string]interface{}
+		if len(rawAttrs) > 0 {
+			_ = json.Unmarshal(rawAttrs, &attrs)
+		}
+
+		// Apply optional Admin "Edit Before Approve" overrides
+		if edit != nil {
+			if strings.TrimSpace(edit.Name) != "" {
+				name = strings.TrimSpace(edit.Name)
+			}
+			if edit.Brand != "" {
+				brand = strings.TrimSpace(edit.Brand)
+			}
+			if strings.TrimSpace(edit.Category) != "" {
+				cat = strings.TrimSpace(edit.Category)
+			}
+			if edit.Description != "" {
+				desc = strings.TrimSpace(edit.Description)
+			}
+			if strings.TrimSpace(edit.Unit) != "" {
+				unit = strings.TrimSpace(edit.Unit)
+			}
+			if strings.TrimSpace(edit.BaseUnit) != "" {
+				baseUnit = strings.TrimSpace(edit.BaseUnit)
+			}
+			if edit.PackUnit != "" {
+				packUnit = strings.TrimSpace(edit.PackUnit)
+			}
+			if edit.PackSize > 0 {
+				packSize = edit.PackSize
+			}
+			if edit.Weight >= 0 {
+				weight = edit.Weight
+			}
+			if edit.HSNCode != "" {
+				hsn = strings.TrimSpace(edit.HSNCode)
+			}
+			if edit.GSTRate >= 0 {
+				gstRate = edit.GSTRate
+			}
+			if edit.IsTaxInclusive != nil {
+				isTaxInc = *edit.IsTaxInclusive
+			}
+			if edit.TrackExpiry != nil {
+				trackExp = *edit.TrackExpiry
+			}
+			if edit.Images != nil {
+				imgs = edit.Images
+			}
+			if edit.Attributes != nil {
+				attrs = edit.Attributes
+			}
+		}
+
+		attrs = sanitizeCatalogAttributes(attrs)
+		primaryImg := ""
+		if len(imgs) > 0 {
+			primaryImg = imgs[0]
+		}
+		imgsJSON, _ := json.Marshal(imgs)
+		attrsJSON, _ := json.Marshal(attrs)
+
+		upsertQ := `
+			INSERT INTO master_catalog_products (
+				barcode, name, brand, category, unit, base_unit, pack_unit, pack_size, weight,
+				mrp, selling_price, description, image_url, images, attributes,
+				hsn_code, gst_rate, is_tax_inclusive, track_expiry,
+				source, trust_score, is_verified, is_barcode_approved, approval_status,
+				source_shop_id, source_product_id, updated_at
+			) VALUES (
+				$1, $2, $3, $4, $5, $6, $7, $8, $9,
+				0, 0, $10, $11, $12, $13,
+				$14, $15, $16, $17,
+				'merchant_approved', 100, true, true, 'approved',
+				$18, $19, NOW()
+			)
+			ON CONFLICT (barcode) DO UPDATE SET
+				name = EXCLUDED.name,
+				brand = EXCLUDED.brand,
+				category = EXCLUDED.category,
+				unit = EXCLUDED.unit,
+				base_unit = EXCLUDED.base_unit,
+				pack_unit = EXCLUDED.pack_unit,
+				pack_size = EXCLUDED.pack_size,
+				weight = EXCLUDED.weight,
+				mrp = 0,
+				selling_price = 0,
+				description = EXCLUDED.description,
+				image_url = EXCLUDED.image_url,
+				images = EXCLUDED.images,
+				attributes = EXCLUDED.attributes,
+				hsn_code = EXCLUDED.hsn_code,
+				gst_rate = EXCLUDED.gst_rate,
+				is_tax_inclusive = EXCLUDED.is_tax_inclusive,
+				track_expiry = EXCLUDED.track_expiry,
+				is_verified = true,
+				is_barcode_approved = true,
+				approval_status = 'approved',
+				source_shop_id = EXCLUDED.source_shop_id,
+				source_product_id = EXCLUDED.source_product_id,
+				deleted_at = NULL,
+				updated_at = NOW()
+			RETURNING id, created_at, updated_at;
+		`
+		if err := tx.QueryRow(ctx, upsertQ,
+			cleanBarcode, name, brand, cat, unit, baseUnit, packUnit, packSize, weight,
+			desc, primaryImg, imgsJSON, attrsJSON,
+			hsn, gstRate, isTaxInc, trackExp,
+			shopID, productID,
+		).Scan(&approvedItem.ID, &approvedItem.CreatedAt, &approvedItem.UpdatedAt); err != nil {
+			return err
+		}
+
+		if _, err := tx.Exec(ctx, `UPDATE products SET barcode_approval_status = 'approved', master_product_id = $2, updated_at = NOW() WHERE id = $1`, productID, approvedItem.ID); err != nil {
+			return err
+		}
+
+		approvedItem.Barcode = cleanBarcode
+		approvedItem.Name = name
+		approvedItem.Brand = brand
+		approvedItem.Category = cat
+		approvedItem.Unit = unit
+		approvedItem.BaseUnit = baseUnit
+		approvedItem.PackUnit = packUnit
+		approvedItem.PackSize = packSize
+		approvedItem.Weight = weight
+		approvedItem.MRP = 0
+		approvedItem.SellingPrice = 0
+		approvedItem.Description = desc
+		approvedItem.ImageURL = primaryImg
+		approvedItem.Images = imgs
+		approvedItem.Attributes = attrs
+		approvedItem.HSNCode = hsn
+		approvedItem.GSTRate = gstRate
+		approvedItem.IsTaxInclusive = isTaxInc
+		approvedItem.TrackExpiry = trackExp
+		approvedItem.Source = "merchant_approved"
+		approvedItem.TrustScore = 100
+		approvedItem.IsVerified = true
+		approvedItem.IsBarcodeApproved = true
+		approvedItem.ApprovalStatus = "approved"
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if approvedBarcode != "" {
+		r.cache.Set(approvedBarcode, &approvedItem)
+	}
+	return &approvedItem, nil
+}
+
+// RejectProductForBarcode rejects a merchant product from being used for global barcode fast-add.
+func (r *MasterCatalogRepo) RejectProductForBarcode(ctx context.Context, productID string) error {
+	var barcode string
+	err := utils.WithTx(ctx, r.db, func(tx pgx.Tx) error {
+		q := `
+			UPDATE products
+			SET barcode_approval_status = 'rejected', updated_at = NOW()
+			WHERE id = $1 AND deleted_at IS NULL
+			RETURNING COALESCE(NULLIF(TRIM(attributes->>'barcode'), ''), TRIM(sku), '');
+		`
+		if err := tx.QueryRow(ctx, q, productID).Scan(&barcode); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errors.New("product not found")
+			}
+			return err
+		}
+		_, _ = tx.Exec(ctx, `
+			UPDATE master_catalog_products
+			SET is_barcode_approved = false, approval_status = 'rejected', updated_at = NOW()
+			WHERE source_product_id = $1
+		`, productID)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if clean := utils.CleanBarcode(barcode); clean != "" {
+		r.cache.Invalidate(clean)
+	}
+	return nil
+}
+
+// ToggleMasterBarcodeApproval enables or disables barcode fast-add for an existing master_catalog_products entry.
+func (r *MasterCatalogRepo) ToggleMasterBarcodeApproval(ctx context.Context, masterID string, approved bool) error {
+	status := "disabled"
+	if approved {
+		status = "approved"
+	}
+	var barcode string
+	err := r.db.QueryRow(ctx, `
+		UPDATE master_catalog_products
+		SET is_barcode_approved = $2, approval_status = $3, updated_at = NOW()
+		WHERE id = $1 AND deleted_at IS NULL
+		RETURNING barcode
+	`, masterID, approved, status).Scan(&barcode)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errors.New("master catalog product not found")
+		}
+		return err
+	}
+	if clean := utils.CleanBarcode(barcode); clean != "" {
+		r.cache.Invalidate(clean)
 	}
 	return nil
 }

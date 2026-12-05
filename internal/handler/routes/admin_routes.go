@@ -60,6 +60,10 @@ func registerAdminRoutes(r chi.Router, c *app.Container) {
 		r.Delete("/catalog/products/all", mcc.AdminDeleteAllMasterProducts)   // Admin
 		r.Get("/catalog/stats", mcc.GetMasterStats)                           // Admin
 		r.Post("/catalog/bulk-seed", mcc.BulkSeed)                            // Admin
+		r.Get("/catalog/barcode-requests", mcc.AdminListBarcodeSubmissions)               // Admin
+		r.Post("/catalog/barcode-requests/{id}/approve", mcc.AdminApproveBarcodeProduct)  // Admin
+		r.Post("/catalog/barcode-requests/{id}/reject", mcc.AdminRejectBarcodeProduct)    // Admin
+		r.Patch("/catalog/products/{id}/barcode-approval", mcc.AdminToggleMasterBarcodeApproval) // Admin
 
 		// Product Soft-Delete, Governance & Full Admin Write
 		r.Get("/products", mcc.AdminListAllProducts)                         // Admin

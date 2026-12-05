@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -389,4 +390,84 @@ func (c *MasterCatalogController) AdminToggleProductStatus(w http.ResponseWriter
 		return
 	}
 	reuse.Success(w, "Product status updated", map[string]interface{}{"product_id": id, "is_active": req.IsActive})
+}
+
+// AdminListBarcodeSubmissions handles GET /admin/catalog/barcode-requests
+func (c *MasterCatalogController) AdminListBarcodeSubmissions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	status := q.Get("status")
+	search := q.Get("q")
+	page, _ := strconv.Atoi(q.Get("page"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+
+	items, total, err := c.catalogService.ListBarcodeSubmissions(r.Context(), status, search, page, limit)
+	if err != nil {
+		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	reuse.Success(w, "Barcode submissions retrieved", map[string]interface{}{
+		"items": items,
+		"total": total,
+	})
+}
+
+// AdminApproveBarcodeProduct handles POST /admin/catalog/barcode-requests/{id}/approve
+func (c *MasterCatalogController) AdminApproveBarcodeProduct(w http.ResponseWriter, r *http.Request) {
+	productID := chi.URLParam(r, "id")
+	if strings.TrimSpace(productID) == "" {
+		reuse.Error(w, http.StatusBadRequest, "product id is required")
+		return
+	}
+
+	var editReq model.ApproveBarcodeRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&editReq)
+	}
+
+	approved, err := c.catalogService.ApproveProductForBarcode(r.Context(), productID, &editReq)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	reuse.Success(w, "Product approved for global barcode fast-add", approved)
+}
+
+// AdminRejectBarcodeProduct handles POST /admin/catalog/barcode-requests/{id}/reject
+func (c *MasterCatalogController) AdminRejectBarcodeProduct(w http.ResponseWriter, r *http.Request) {
+	productID := chi.URLParam(r, "id")
+	if strings.TrimSpace(productID) == "" {
+		reuse.Error(w, http.StatusBadRequest, "product id is required")
+		return
+	}
+
+	if err := c.catalogService.RejectProductForBarcode(r.Context(), productID); err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	reuse.Success(w, "Product barcode submission rejected", map[string]string{"product_id": productID})
+}
+
+type adminToggleBarcodeApprovalReq struct {
+	Approved bool `json:"approved"`
+}
+
+// AdminToggleMasterBarcodeApproval handles PATCH /admin/catalog/products/{id}/barcode-approval
+func (c *MasterCatalogController) AdminToggleMasterBarcodeApproval(w http.ResponseWriter, r *http.Request) {
+	masterID := chi.URLParam(r, "id")
+	if strings.TrimSpace(masterID) == "" {
+		reuse.Error(w, http.StatusBadRequest, "master catalog product id is required")
+		return
+	}
+	req, ok := reuse.DecodeJSON[adminToggleBarcodeApprovalReq](w, r)
+	if !ok {
+		return
+	}
+	if err := c.catalogService.ToggleMasterBarcodeApproval(r.Context(), masterID, req.Approved); err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	reuse.Success(w, "Barcode fast-add approval updated", map[string]interface{}{
+		"id":       masterID,
+		"approved": req.Approved,
+	})
 }

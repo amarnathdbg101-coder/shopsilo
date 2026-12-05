@@ -145,45 +145,27 @@ func (s *MasterCatalogService) LookupByBarcode(ctx context.Context, userID, barc
 		}
 	}
 
-	// 3. Search Universal Master Catalog
+	// 3. Search Universal Master Catalog (Strict Admin-Approved Gate: only approved barcodes returned)
 	masterProduct, err := s.repo.FindByBarcode(ctx, cleanBarcode)
 	if err != nil {
 		return nil, err
 	}
 	if masterProduct != nil {
-		// If master product is missing an image, fallback to check any crowdsourced shop product
-		if strings.TrimSpace(masterProduct.ImageURL) == "" {
-			if crowdsourced, _ := s.repo.FindAnyShopProductByBarcode(ctx, cleanBarcode); crowdsourced != nil && strings.TrimSpace(crowdsourced.ImageURL) != "" {
-				masterProduct.ImageURL = crowdsourced.ImageURL
-			}
+		// Strictly blank out all prices so the receiving shop owner sets their own selling/cost/MRP prices
+		approvedCopy := *masterProduct
+		approvedCopy.MRP = 0
+		approvedCopy.SellingPrice = 0
+		if len(approvedCopy.Images) == 0 && strings.TrimSpace(approvedCopy.ImageURL) != "" {
+			approvedCopy.Images = []string{approvedCopy.ImageURL}
 		}
 
 		resp.MasterFound = true
-		resp.MasterProduct = masterProduct
-
-		// Calculate suggested profit margin based on MRP (defaulting to 15% standard retail markup if cost is unknown)
-		if masterProduct.MRP > 0 {
-			resp.SuggestedMarginPct = 15.0
-		}
+		resp.MasterProduct = &approvedCopy
+		resp.SuggestedMarginPct = 0
 		return resp, nil
 	}
 
-	// 4. Crowdsourced Network Fallback: Check if ANY other shop in ShopSilo has this product SKU/barcode
-	crowdsourcedProduct, err := s.repo.FindAnyShopProductByBarcode(ctx, cleanBarcode)
-	if err != nil {
-		s.logger.Warn("error searching crowdsourced shop products", zap.Error(err), zap.String("barcode", cleanBarcode))
-	}
-	if crowdsourcedProduct != nil {
-		resp.MasterFound = true
-		resp.MasterProduct = crowdsourcedProduct
-
-		if crowdsourcedProduct.MRP > 0 {
-			resp.SuggestedMarginPct = 15.0
-		}
-		return resp, nil
-	}
-
-	// 5. Not found in shop and not found in Master Catalog
+	// 4. Not found in shop and no Admin-approved Master Catalog entry exists
 	resp.MasterFound = false
 	return resp, nil
 }
@@ -352,4 +334,43 @@ func (s *MasterCatalogService) AdminToggleStoreProductStatus(ctx context.Context
 		return errors.New("product id is required")
 	}
 	return s.repo.AdminToggleStoreProductStatus(ctx, cleanID, isActive)
+}
+
+// ListBarcodeSubmissions lists merchant-submitted products with barcodes for Admin approval.
+func (s *MasterCatalogService) ListBarcodeSubmissions(ctx context.Context, status, search string, page, limit int) ([]*model.BarcodeSubmissionItem, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	offset := (page - 1) * limit
+	return s.repo.ListBarcodeSubmissions(ctx, status, search, limit, offset)
+}
+
+// ApproveProductForBarcode approves (with optional Admin edits) a merchant product for global barcode fast-add.
+func (s *MasterCatalogService) ApproveProductForBarcode(ctx context.Context, productID string, edit *model.ApproveBarcodeRequest) (*model.MasterCatalogProduct, error) {
+	cleanID := strings.TrimSpace(productID)
+	if cleanID == "" {
+		return nil, errors.New("product id is required")
+	}
+	return s.repo.ApproveProductForBarcode(ctx, cleanID, edit)
+}
+
+// RejectProductForBarcode rejects a merchant product from global barcode fast-add.
+func (s *MasterCatalogService) RejectProductForBarcode(ctx context.Context, productID string) error {
+	cleanID := strings.TrimSpace(productID)
+	if cleanID == "" {
+		return errors.New("product id is required")
+	}
+	return s.repo.RejectProductForBarcode(ctx, cleanID)
+}
+
+// ToggleMasterBarcodeApproval enables or disables barcode fast-add on an existing master catalog item.
+func (s *MasterCatalogService) ToggleMasterBarcodeApproval(ctx context.Context, masterID string, approved bool) error {
+	cleanID := strings.TrimSpace(masterID)
+	if cleanID == "" {
+		return errors.New("master product id is required")
+	}
+	return s.repo.ToggleMasterBarcodeApproval(ctx, cleanID, approved)
 }

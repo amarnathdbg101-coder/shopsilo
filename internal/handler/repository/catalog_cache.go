@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 
@@ -118,10 +119,14 @@ func (c *CatalogMemoryCache) WarmUp(ctx context.Context, db *pgxpool.Pool, limit
 		SELECT 
 			id, barcode, name, brand, category, unit, mrp, selling_price,
 			COALESCE(description, ''), COALESCE(image_url, ''),
+			COALESCE(images, '[]'::jsonb), COALESCE(attributes, '{}'::jsonb),
+			COALESCE(weight, 0), COALESCE(base_unit, ''), COALESCE(pack_unit, ''), COALESCE(pack_size, 1),
+			COALESCE(is_tax_inclusive, true), COALESCE(track_expiry, false),
 			COALESCE(hsn_code, ''), gst_rate, source, trust_score, is_verified,
+			COALESCE(is_barcode_approved, true), COALESCE(approval_status, 'approved'),
 			scan_count, created_at, updated_at
 		FROM master_catalog_products
-		WHERE deleted_at IS NULL AND is_verified = true
+		WHERE deleted_at IS NULL AND is_verified = true AND COALESCE(is_barcode_approved, true) = true
 		ORDER BY scan_count DESC, updated_at DESC
 		LIMIT $1;
 	`
@@ -136,13 +141,24 @@ func (c *CatalogMemoryCache) WarmUp(ctx context.Context, db *pgxpool.Pool, limit
 	loaded := 0
 	for rows.Next() {
 		var p model.MasterCatalogProduct
+		var rawImages, rawAttrs []byte
 		err := rows.Scan(
 			&p.ID, &p.Barcode, &p.Name, &p.Brand, &p.Category, &p.Unit, &p.MRP, &p.SellingPrice,
-			&p.Description, &p.ImageURL, &p.HSNCode, &p.GSTRate, &p.Source, &p.TrustScore,
-			&p.IsVerified, &p.ScanCount, &p.CreatedAt, &p.UpdatedAt,
+			&p.Description, &p.ImageURL, &rawImages, &rawAttrs,
+			&p.Weight, &p.BaseUnit, &p.PackUnit, &p.PackSize,
+			&p.IsTaxInclusive, &p.TrackExpiry,
+			&p.HSNCode, &p.GSTRate, &p.Source, &p.TrustScore,
+			&p.IsVerified, &p.IsBarcodeApproved, &p.ApprovalStatus,
+			&p.ScanCount, &p.CreatedAt, &p.UpdatedAt,
 		)
 		if err != nil {
 			continue
+		}
+		if len(rawImages) > 0 {
+			_ = json.Unmarshal(rawImages, &p.Images)
+		}
+		if len(rawAttrs) > 0 {
+			_ = json.Unmarshal(rawAttrs, &p.Attributes)
 		}
 		c.Set(p.Barcode, &p)
 		loaded++
