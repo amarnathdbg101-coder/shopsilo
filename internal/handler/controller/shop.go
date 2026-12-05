@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"shopMe/internal/handler/dto"
+	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
@@ -309,7 +310,21 @@ func (c *ShopController) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for _, s := range result.Shops {
+		sanitizePublicShop(s)
+	}
 	reuse.Success(w, "Shops retrieved successfully", result)
+}
+
+// sanitizePublicShop strips internal owner/compliance fields from public shop responses.
+func sanitizePublicShop(s *model.Shop) {
+	if s == nil {
+		return
+	}
+	s.UserID = ""
+	s.GSTIN = ""
+	s.FlaggedCount = 0
+	s.SuspensionReason = ""
 }
 
 // GetByID handles retrieving a single shop by ID (Public)
@@ -330,6 +345,7 @@ func (c *ShopController) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sanitizePublicShop(shop)
 	reuse.Success(w, "Shop retrieved successfully", shop)
 }
 
@@ -351,6 +367,7 @@ func (c *ShopController) GetBySlug(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sanitizePublicShop(shop)
 	reuse.Success(w, "Shop retrieved successfully", shop)
 }
 

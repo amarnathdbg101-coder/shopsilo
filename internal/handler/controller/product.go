@@ -219,6 +219,9 @@ func sanitizePublicProduct(p *model.Product) {
 	}
 	// Enterprise Privacy Shield: Zero leakage of merchant-only commercial metrics (Rule 15)
 	p.CostPrice = 0
+	p.UnitProfit = 0
+	p.ProfitMarginPct = 0
+	p.DefaultReorderPacks = 0
 	p.SKU = ""
 	if p.Attributes != nil {
 		delete(p.Attributes, "cost_price")
@@ -622,7 +625,39 @@ func (c *ProductController) FindNearby(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if res != nil {
+		for _, item := range res.Products {
+			sanitizeNearbyProductItem(item)
+		}
+	}
 	reuse.Success(w, "Nearby in-stock products retrieved successfully", res)
+}
+
+func sanitizeNearbyProductItem(item *dto.NearbyProductItem) {
+	if item == nil {
+		return
+	}
+	item.SKU = ""
+	if item.Attributes != nil {
+		for _, k := range []string{
+			"cost_price", "costprice", "floor_price", "floorprice", "cogs",
+			"wholesale_price", "purchase_price", "kharid_price",
+			"supplier", "vendor", "dealer", "reorder_point",
+			"barcode", "sku", "internal_id",
+		} {
+			delete(item.Attributes, k)
+		}
+	}
+	if !item.IsPricePublic {
+		item.Price = 0
+		item.ComparePrice = 0
+		if item.Attributes != nil {
+			delete(item.Attributes, "price")
+			delete(item.Attributes, "compare_price")
+			delete(item.Attributes, "mrp")
+			item.Attributes["is_price_public"] = false
+		}
+	}
 }
 
 // ApplyClearanceMarkdown marks down a slow-moving product and generates a WhatsApp promotional broadcast (Protected - Shop Owner)

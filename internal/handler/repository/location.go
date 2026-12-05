@@ -744,20 +744,30 @@ func (r *LocationRepo) CreateStockTransfer(ctx context.Context, shopID, userID s
 		) VALUES ($1, $2, $3, $4, 0, 0, $5)
 		RETURNING id;
 	`
-	for _, it := range input.Items {
-		var itemID string
-		err := tx.QueryRow(ctx, itemQuery, transfer.ID, it.ProductID, it.VariantID, it.RequestedQty, it.Notes).Scan(&itemID)
-		if err != nil {
-			return nil, fmt.Errorf("failed to insert transfer item: %w", err)
+	if len(input.Items) > 0 {
+		batch := &pgx.Batch{}
+		for _, it := range input.Items {
+			batch.Queue(itemQuery, transfer.ID, it.ProductID, it.VariantID, it.RequestedQty, it.Notes)
 		}
-		transfer.Items = append(transfer.Items, model.StockTransferItem{
-			ID:           itemID,
-			TransferID:   transfer.ID,
-			ProductID:    it.ProductID,
-			VariantID:    it.VariantID,
-			RequestedQty: it.RequestedQty,
-			Notes:        it.Notes,
-		})
+		br := tx.SendBatch(ctx, batch)
+		for _, it := range input.Items {
+			var itemID string
+			if err := br.QueryRow().Scan(&itemID); err != nil {
+				_ = br.Close()
+				return nil, fmt.Errorf("failed to insert transfer item: %w", err)
+			}
+			transfer.Items = append(transfer.Items, model.StockTransferItem{
+				ID:           itemID,
+				TransferID:   transfer.ID,
+				ProductID:    it.ProductID,
+				VariantID:    it.VariantID,
+				RequestedQty: it.RequestedQty,
+				Notes:        it.Notes,
+			})
+		}
+		if err := br.Close(); err != nil {
+			return nil, fmt.Errorf("failed to finalize transfer items batch: %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -23,9 +23,14 @@ func SanitizeError(err string, status int) string {
 	// OWASP Information Leakage Protection:
 	// Prevent PostgreSQL driver/connection/schema leaks across all error responses
 	if strings.Contains(lower, "pgx:") || strings.Contains(lower, "sql:") || strings.Contains(lower, "pq:") ||
+		strings.Contains(lower, "sqlstate") || strings.Contains(lower, "relation \"") || strings.Contains(lower, "column \"") ||
+		strings.Contains(lower, "invalid input syntax") || strings.Contains(lower, "violates not-null") ||
+		strings.Contains(lower, "violates check constraint") || strings.Contains(lower, "no rows in result set") ||
+		strings.Contains(lower, "context deadline exceeded") || strings.Contains(lower, "dial tcp") ||
 		strings.Contains(lower, "connection refused") || strings.Contains(lower, "password") ||
 		strings.Contains(lower, "syntax error at or near") || strings.Contains(lower, "driver:") ||
-		strings.Contains(lower, "violates foreign key constraint") || strings.Contains(lower, "violates unique constraint") {
+		strings.Contains(lower, "violates foreign key constraint") || strings.Contains(lower, "violates unique constraint") ||
+		(status == http.StatusInternalServerError && strings.Contains(lower, "failed to ")) {
 		if status == http.StatusInternalServerError {
 			return "An internal server error occurred. Please try again later."
 		}
