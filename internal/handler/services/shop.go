@@ -712,6 +712,9 @@ func (s *ShopService) GetHomeFeed(ctx context.Context, lat, lng *float64, city s
 			if err != nil {
 				return nil
 			}
+			for _, p := range products {
+				SanitizePublicProduct(p)
+			}
 			resp.Products = products
 			return nil
 		})

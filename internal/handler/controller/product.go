@@ -214,44 +214,7 @@ func (c *ProductController) BatchToggleStatus(w http.ResponseWriter, r *http.Req
 }
 
 func sanitizePublicProduct(p *model.Product) {
-	if p == nil {
-		return
-	}
-	// Enterprise Privacy Shield: Zero leakage of merchant-only commercial metrics (Rule 15)
-	p.CostPrice = 0
-	p.UnitProfit = 0
-	p.ProfitMarginPct = 0
-	p.DefaultReorderPacks = 0
-	p.SKU = ""
-	if p.Attributes != nil {
-		delete(p.Attributes, "cost_price")
-		delete(p.Attributes, "costprice")
-		delete(p.Attributes, "floor_price")
-		delete(p.Attributes, "floorprice")
-		delete(p.Attributes, "cogs")
-		delete(p.Attributes, "wholesale_price")
-		delete(p.Attributes, "purchase_price")
-		delete(p.Attributes, "kharid_price")
-		delete(p.Attributes, "supplier")
-		delete(p.Attributes, "vendor")
-		delete(p.Attributes, "dealer")
-		delete(p.Attributes, "reorder_point")
-		delete(p.Attributes, "barcode")
-		delete(p.Attributes, "sku")
-		delete(p.Attributes, "internal_id")
-	}
-
-	if !p.IsPricePublic {
-		p.Price = 0
-		p.ComparePrice = 0
-		p.MRP = 0
-		if p.Attributes != nil {
-			delete(p.Attributes, "price")
-			delete(p.Attributes, "compare_price")
-			delete(p.Attributes, "mrp")
-			p.Attributes["is_price_public"] = false
-		}
-	}
+	services.SanitizePublicProduct(p)
 }
 
 // GetByID handles retrieving a single product by UUID (Public)
@@ -638,25 +601,10 @@ func sanitizeNearbyProductItem(item *dto.NearbyProductItem) {
 		return
 	}
 	item.SKU = ""
-	if item.Attributes != nil {
-		for _, k := range []string{
-			"cost_price", "costprice", "floor_price", "floorprice", "cogs",
-			"wholesale_price", "purchase_price", "kharid_price",
-			"supplier", "vendor", "dealer", "reorder_point",
-			"barcode", "sku", "internal_id",
-		} {
-			delete(item.Attributes, k)
-		}
-	}
+	item.Attributes = reuse.SanitizePublicAttributes(item.Attributes, item.IsPricePublic)
 	if !item.IsPricePublic {
 		item.Price = 0
 		item.ComparePrice = 0
-		if item.Attributes != nil {
-			delete(item.Attributes, "price")
-			delete(item.Attributes, "compare_price")
-			delete(item.Attributes, "mrp")
-			item.Attributes["is_price_public"] = false
-		}
 	}
 }
 

@@ -489,6 +489,7 @@ func (s *LoyaltyService) ScanProduct(ctx context.Context, code string) (*dto.Sca
 	if err != nil {
 		return nil, fmt.Errorf("no active product matches scanned code '%s'", code)
 	}
+	SanitizePublicProduct(prod)
 
 	// 1 point reward per Rs 20
 	pointsReward := int(prod.Price / 20)

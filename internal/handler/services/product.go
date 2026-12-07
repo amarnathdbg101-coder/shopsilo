@@ -1143,6 +1143,26 @@ func (s *ProductService) BulkImportProductsFromCSV(ctx context.Context, userID s
 }
 
 // MapProductToCustomerDTO converts a DB Product model into a public, clean CustomerProductResponseDTO.
+// SanitizePublicProduct strips all merchant-only metrics and attributes from a product before public/customer output.
+func SanitizePublicProduct(p *model.Product) {
+	if p == nil {
+		return
+	}
+	p.CostPrice = 0
+	p.UnitProfit = 0
+	p.ProfitMarginPct = 0
+	p.DefaultReorderPacks = 0
+	p.MinStock = 0
+	p.LowStockThreshold = 0
+	p.SKU = ""
+	p.Attributes = reuse.SanitizePublicAttributes(p.Attributes, p.IsPricePublic)
+	if !p.IsPricePublic {
+		p.Price = 0
+		p.ComparePrice = 0
+		p.MRP = 0
+	}
+}
+
 func MapProductToCustomerDTO(p *model.Product) *dto.CustomerProductResponseDTO {
 	if p == nil {
 		return nil
@@ -1156,9 +1176,16 @@ func MapProductToCustomerDTO(p *model.Product) *dto.CustomerProductResponseDTO {
 		stockBadge = "Only Few Left"
 	}
 
+	sellingPrice := p.Price
+	comparePrice := p.ComparePrice
+	mrp := p.MRP
 	var discountPct float64
-	if p.ComparePrice > p.Price && p.ComparePrice > 0 {
-		discountPct = math.Round(((p.ComparePrice - p.Price) / p.ComparePrice) * 100)
+	if !p.IsPricePublic {
+		sellingPrice = 0
+		comparePrice = 0
+		mrp = 0
+	} else if comparePrice > sellingPrice && comparePrice > 0 {
+		discountPct = math.Round(((comparePrice - sellingPrice) / comparePrice) * 100)
 	}
 
 	return &dto.CustomerProductResponseDTO{
@@ -1167,17 +1194,17 @@ func MapProductToCustomerDTO(p *model.Product) *dto.CustomerProductResponseDTO {
 		Name:               p.Name,
 		Slug:               p.Slug,
 		Description:        p.Description,
-		SellingPrice:       p.Price,
-		ComparePrice:       p.ComparePrice,
+		SellingPrice:       sellingPrice,
+		ComparePrice:       comparePrice,
 		DiscountPercentage: discountPct,
-		MRP:                p.MRP,
+		MRP:                mrp,
 		CategoryID:         p.CategoryID,
 		Images:             p.Images,
 		IsInStock:          isInStock,
 		StockBadge:         stockBadge,
 		Rating:             4.8, // Default rating
 		ReviewCount:        12,  // Default count
-		Attributes:         p.Attributes,
+		Attributes:         reuse.SanitizePublicAttributes(p.Attributes, p.IsPricePublic),
 		CreatedAt:          p.CreatedAt,
 	}
 }
