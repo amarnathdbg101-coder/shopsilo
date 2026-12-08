@@ -192,6 +192,51 @@ func (c *UploadController) UploadProductImages(w http.ResponseWriter, r *http.Re
 	})
 }
 
+// UploadProductVideo handles uploading 1 short compressed product video (max 12MB).
+func (c *UploadController) UploadProductVideo(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 14*1024*1024) // 14MB hard request body limit
+	if err := r.ParseMultipartForm(14 * 1024 * 1024); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "video payload too large (max 12MB)")
+		return
+	}
+
+	headers := r.MultipartForm.File["video"]
+	if len(headers) == 0 {
+		headers = r.MultipartForm.File["file"]
+	}
+	if len(headers) == 0 {
+		reuse.Error(w, http.StatusBadRequest, "product video file is required")
+		return
+	}
+
+	f, err := headers[0].Open()
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, "failed to read product video")
+		return
+	}
+	defer f.Close()
+
+	url, err := c.service.UploadProductVideo(r.Context(), claims.UserID, f, headers[0])
+	if err != nil {
+		if errors.Is(err, reuse.ErrVideoTooLarge) || errors.Is(err, reuse.ErrInvalidVideoType) {
+			reuse.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	reuse.Success(w, "Product video uploaded successfully", map[string]interface{}{
+		"video_url": url,
+	})
+}
+
 // ServeImage proxies and streams public images directly from Cloudflare R2
 func (c *UploadController) ServeImage(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "*")

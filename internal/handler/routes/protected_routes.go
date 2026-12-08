@@ -80,6 +80,7 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 		r.Delete("/shops/me/products/batch", pc.BatchDelete)                                                // Shop
 		r.Patch("/shops/me/products/batch-status", pc.BatchToggleStatus)                                    // Shop
 		r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/images", upc.UploadProductImages) // Shop
+	r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/video", upc.UploadProductVideo)   // Shop
 		r.Post("/shops/me/products/{id}/markdown", pc.ApplyClearanceMarkdown)                               // Shop
 		r.Post("/shops/me/products/bulk-import", pc.BulkImport)                                             // Shop
 		r.Get("/shops/me/products/import-template.csv", pc.DownloadImportTemplate)                          // Shop

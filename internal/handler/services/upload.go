@@ -297,3 +297,28 @@ func (s *UploadService) UploadProductImages(
 
 	return uploadedURLs, nil
 }
+
+// UploadProductVideo uploads a single compressed short product video (max 12MB) to Cloudflare R2.
+func (s *UploadService) UploadProductVideo(
+	ctx context.Context,
+	userID string,
+	file multipart.File,
+	header *multipart.FileHeader,
+) (string, error) {
+	shop, err := s.shopRepo.FindByUserID(ctx, userID)
+	if err != nil {
+		return "", errors.New("shop not found")
+	}
+
+	folder := fmt.Sprintf("products/%s/videos", shop.ID)
+	_, _ = file.Seek(0, io.SeekStart)
+	url, err := reuse.UploadVideo(file, header, folder)
+	if err != nil && !errors.Is(err, reuse.ErrVideoTooLarge) && !errors.Is(err, reuse.ErrInvalidVideoType) {
+		_, _ = file.Seek(0, io.SeekStart)
+		url, err = reuse.UploadVideo(file, header, folder)
+	}
+	if err != nil {
+		return "", err
+	}
+	return url, nil
+}

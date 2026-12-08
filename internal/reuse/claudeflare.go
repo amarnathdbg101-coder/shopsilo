@@ -26,12 +26,15 @@ import (
 
 const (
 	MaxImageSizeBytes = 10 * 1024 * 1024 // 10MB limit to support large camera HD photos before backend auto-downscales them!
+	MaxVideoSizeBytes = 12 * 1024 * 1024 // 12MB strict cap for compressed short product videos (~15-20s)
 	magicBytesLen     = 512              // bytes needed by http.DetectContentType
 )
 
 var (
 	ErrImageTooLarge    = errors.New("image size exceeds maximum allowed 10MB")
 	ErrInvalidImageType = errors.New("invalid image format; only JPEG, PNG, and WebP are allowed")
+	ErrVideoTooLarge    = errors.New("video size exceeds maximum allowed 12MB; please compress or trim the video")
+	ErrInvalidVideoType = errors.New("invalid video format; only MP4, WebM, MOV, and M4V are allowed")
 	ErrReadMagicBytes   = errors.New("failed to read image header bytes for format verification")
 
 	// allowedContentTypes is the strict whitelist of MIME types we accept for upload.
@@ -40,6 +43,13 @@ var (
 		"image/jpg":  true, // non-standard but widely sent by mobile browsers
 		"image/png":  true,
 		"image/webp": true,
+	}
+
+	allowedVideoContentTypes = map[string]bool{
+		"video/mp4":       true,
+		"video/webm":      true,
+		"video/quicktime": true,
+		"video/x-m4v":     true,
 	}
 
 	r2Once         sync.Once
@@ -228,6 +238,67 @@ func UploadImage(file multipart.File, header *multipart.FileHeader, folder strin
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to upload image to storage: %w", err)
+	}
+
+	return buildPublicURL(cfg, key), nil
+}
+
+// UploadVideo validates a short product video (max 12MB, MP4/WebM/MOV/M4V) and uploads it to Cloudflare R2.
+func UploadVideo(file multipart.File, header *multipart.FileHeader, folder string) (string, error) {
+	if header.Size > MaxVideoSizeBytes {
+		return "", ErrVideoTooLarge
+	}
+
+	headerBuf := make([]byte, magicBytesLen)
+	n, err := file.Read(headerBuf)
+	if err != nil && err != io.EOF {
+		return "", fmt.Errorf("%w: %v", ErrReadMagicBytes, err)
+	}
+	if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
+		return "", fmt.Errorf("failed to rewind video after magic bytes read: %w", seekErr)
+	}
+
+	contentType := normalizeContentType(header.Header.Get("Content-Type"))
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+
+	// Check ISO-BMFF ("ftyp" at offset 4) for MP4/MOV/M4V or EBML (0x1A 0x45 0xDF 0xA3) for WebM
+	isMP4Magic := n >= 8 && string(headerBuf[4:8]) == "ftyp"
+	isWebMMagic := n >= 4 && headerBuf[0] == 0x1A && headerBuf[1] == 0x45 && headerBuf[2] == 0xDF && headerBuf[3] == 0xA3
+
+	if isMP4Magic {
+		if ext == ".mov" {
+			contentType = "video/quicktime"
+		} else {
+			contentType = "video/mp4"
+		}
+	} else if isWebMMagic {
+		contentType = "video/webm"
+	} else if !allowedVideoContentTypes[contentType] {
+		return "", ErrInvalidVideoType
+	}
+
+	if ext == "" {
+		if contentType == "video/webm" {
+			ext = ".webm"
+		} else if contentType == "video/quicktime" {
+			ext = ".mov"
+		} else {
+			ext = ".mp4"
+		}
+	}
+
+	key := generateKey(folder, ext)
+	cfg := getCfg()
+	svc := NewR2Client()
+
+	_, err = svc.PutObject(&s3.PutObjectInput{
+		Bucket:      aws.String(cfg.Bucket),
+		Key:         aws.String(key),
+		Body:        file,
+		ContentType: aws.String(contentType),
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to upload video to storage: %w", err)
 	}
 
 	return buildPublicURL(cfg, key), nil
