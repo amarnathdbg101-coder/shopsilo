@@ -89,7 +89,7 @@ func (c *AIController) ParseVoiceEntry(w http.ResponseWriter, r *http.Request) {
 
 	var req dto.VoiceEntryRequest
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		if err := r.ParseMultipartForm(5 * 1024 * 1024); err == nil {
+		if err := r.ParseMultipartForm(25 * 1024 * 1024); err == nil {
 			req.Module = r.FormValue("module")
 			req.Transcript = r.FormValue("transcript")
 			req.Language = r.FormValue("language")

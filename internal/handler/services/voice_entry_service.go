@@ -76,7 +76,7 @@ func (s *AIService) ParseVoiceEntry(
 		lang = "English and Hinglish"
 	}
 
-	prompt := buildVoiceEntryPrompt(module, lang, prodNames, partyNames, transcript)
+	prompt := buildVoiceEntryPrompt(module, shop.Category, lang, prodNames, partyNames, transcript)
 	parts := []geminiPart{{Text: prompt}}
 	if audioB64 != "" {
 		parts = append(parts, geminiPart{
@@ -88,11 +88,15 @@ func (s *AIService) ParseVoiceEntry(
 	}
 
 	payload := geminiPayload{
+		SystemInstruction: &geminiSystemInstruction{
+			Parts: []geminiPart{{Text: "You are an ultra-accurate Indian retail, wholesale, boutique, cosmetics & service voice data-entry parser. Handle live spoken self-corrections ('nahi nahi', 'sorry', 'matlab', 'cancel', 'hatao') by keeping ONLY the final corrected value, and fix obvious Hinglish speech-to-text phonetic typos. Always return strictly valid JSON matching response_schema."}},
+		},
 		Contents: []geminiContent{{Parts: parts}},
 		GenerationConfig: geminiGenerationConfig{
-			Temperature:      0.1,
-			MaxOutputTokens:  1024,
+			Temperature:      0.0,
+			MaxOutputTokens:  8192,
 			ResponseMimeType: "application/json",
+			ResponseSchema:   voiceEntryResponseSchema(),
 		},
 	}
 
@@ -100,7 +104,7 @@ func (s *AIService) ParseVoiceEntry(
 	var usedModel string
 	opts := ai.CallOptions{
 		ExplicitKey:            req.ExplicitAPIKey,
-		Timeout:                35 * time.Second,
+		Timeout:                90 * time.Second,
 		AllowExhaustedFallback: true,
 	}
 	err = s.gemini.GenerateContent(ctx, getGeminiModels(), payload, opts, func(respBody []byte) error {
@@ -371,48 +375,108 @@ func (s *AIService) enrichVoiceResponseFromDB(
 	}
 }
 
+func voiceEntryResponseSchema() map[string]any {
+	return map[string]any{
+		"type": "OBJECT",
+		"properties": map[string]any{
+			"transcript": map[string]any{
+				"type":        "STRING",
+				"description": "Clean verbatim transcript of what was spoken.",
+			},
+			"party_name": map[string]any{
+				"type":        "STRING",
+				"description": "Wholesaler or customer name if mentioned, else empty string.",
+			},
+			"party_phone": map[string]any{
+				"type":        "STRING",
+				"description": "10-digit mobile number if spoken, else empty string.",
+			},
+			"transaction_type": map[string]any{
+				"type":        "STRING",
+				"enum":        []string{"CREDIT", "PAYMENT", ""},
+				"description": "For khata: CREDIT (udhar/baki) or PAYMENT (jama/paid/received), else empty.",
+			},
+			"total_amount": map[string]any{
+				"type":        "NUMBER",
+				"description": "Overall bill or khata amount in INR.",
+			},
+			"items": map[string]any{
+				"type": "ARRAY",
+				"items": map[string]any{
+					"type": "OBJECT",
+					"properties": map[string]any{
+						"name": map[string]any{
+							"type":        "STRING",
+							"description": "Clean product or service name without qty, unit, size, or color.",
+						},
+						"spec": map[string]any{
+							"type":        "STRING",
+							"description": "Size, color, brand, shade, pack, or variant (e.g. '75 cm', 'XL • Red', 'Lakme 02'). Empty if none.",
+						},
+						"qty": map[string]any{
+							"type":        "NUMBER",
+							"description": "Numeric quantity (default 1 if only size/measurement is given like '75 cm inner').",
+						},
+						"unit": map[string]any{
+							"type":        "STRING",
+							"enum":        []string{"Pcs", "Kg", "g", "L", "ml", "Pkt", "Bags", "Tins", "Box", "Bottle", "Dozen", "Meter", "Pair", "Set", "Roll", "Service"},
+							"description": "Normalized unit of count or measure.",
+						},
+						"rate": map[string]any{
+							"type":        "NUMBER",
+							"description": "Per-unit rate in INR (divide total by qty if composite like '10 pcs 500 rs').",
+						},
+						"total": map[string]any{
+							"type":        "NUMBER",
+							"description": "Line total in INR (qty * rate).",
+						},
+						"category": map[string]any{
+							"type":        "STRING",
+							"description": "Retail category e.g. Grocery, Apparel, Cosmetics, Dairy, Hardware, Services.",
+						},
+						"confidence": map[string]any{
+							"type": "STRING",
+							"enum": []string{"high", "medium", "low"},
+						},
+					},
+					"required": []string{"name", "spec", "qty", "unit", "rate", "total", "category", "confidence"},
+				},
+			},
+		},
+		"required": []string{"transcript", "party_name", "party_phone", "transaction_type", "total_amount", "items"},
+	}
+}
+
 func buildVoiceEntryPrompt(
 	module string,
+	shopCategory string,
 	lang string,
 	prodNames []string,
 	partyNames []string,
 	transcriptFallback string,
 ) string {
 	var sb strings.Builder
-	sb.WriteString("You are an expert Indian retail, wholesale, boutique, cosmetics & service voice data-entry AI.\n")
 	sb.WriteString(fmt.Sprintf("Target Module: %s\n", strings.ToUpper(module)))
-	sb.WriteString(fmt.Sprintf("Spoken Language: %s (understand Indian accents, Hinglish numbers like dedh=1.5, dhai=2.5, paone do=1.75, ek darjan=12, sau=100, hazar=1000).\n\n", lang))
-	sb.WriteString("CRITICAL EXTRACTION RULES (Follow strictly for 100%% accuracy across ALL shop types):\n")
+	if strings.TrimSpace(shopCategory) != "" {
+		sb.WriteString(fmt.Sprintf("Shop Vertical / Business Type: %s\n", strings.TrimSpace(shopCategory)))
+	}
+	sb.WriteString(fmt.Sprintf("Spoken Language: %s (understand Indian accents, Hinglish numbers like aadha=0.5, paav=0.25, sawa=1.25, dedh=1.5, dhai=2.5, paone do=1.75, ek darjan=12, sau=100, hazar=1000).\n\n", lang))
+	sb.WriteString("CRITICAL EXTRACTION RULES:\n")
 	sb.WriteString("1. MEASUREMENTS/SIZES vs QUANTITY: Never confuse product size/measurement with quantity!\n")
 	sb.WriteString("   - '75 cm inner' / '75 सेंटीमीटर इनर' -> name: 'Inner', spec: '75 cm', qty: 1, unit: 'Pcs'\n")
 	sb.WriteString("   - '32 size jeans 5 piece' -> name: 'Jeans', spec: '32 Size', qty: 5, unit: 'Pcs'\n")
 	sb.WriteString("   - 'Kurti XL Red 10 piece 350' -> name: 'Kurti', spec: 'XL • Red', qty: 10, unit: 'Pcs', rate: 350\n")
 	sb.WriteString("   - '12 piece ka aaina' / '12 पीस का मेहंदी' -> name: 'Aaina' / 'Mehandi', qty: 12, unit: 'Pcs'\n")
-	sb.WriteString("   - '500 ml shampoo 2 bottle' -> name: 'Shampoo', spec: '500 ml', qty: 2, unit: 'Bottle'\n")
+	sb.WriteString("   - '50 biscuit 500 rupaye' -> name: 'Biscuit', qty: 50, unit: 'Pcs', rate: 10, total: 500\n")
 	sb.WriteString("   - '75 meter kapda' -> name: 'Kapda', qty: 75, unit: 'Meter'\n")
-	sb.WriteString("2. FLEXIBLE ATTRIBUTES -> Put Brand, Color, Shade, Size, Pack, Flavor, Material, or Service details in 'spec'.\n")
-	sb.WriteString("3. KHATA: If user says 'jama', 'paid', 'vasool', 'received' -> transaction_type: 'PAYMENT'. Otherwise -> 'CREDIT'. Extract total_amount and party_name/party_phone.\n\n")
-	sb.WriteString("Extract ALL spoken items accurately into strict JSON matching this exact schema:\n")
-	sb.WriteString(`{
-  "transcript": "clean verbatim transcript of what was spoken",
-  "party_name": "wholesaler or customer name if mentioned, else empty string",
-  "party_phone": "10-digit phone if spoken, else empty string",
-  "transaction_type": "for khata: CREDIT (udhar/baki) or PAYMENT (jama/paid), else empty",
-  "total_amount": 0,
-  "items": [
-    {
-      "name": "clean product/service name without qty/unit/size/color",
-      "spec": "size, color, brand, shade, pack or variant e.g. '75 cm', 'XL • Red', 'Lakme 02' if spoken, else empty",
-      "qty": 1,
-      "unit": "Pcs | Kg | g | L | ml | Pkt | Bags | Tins | Box | Bottle | Dozen | Meter | Pair | Set | Roll | Service",
-      "rate": 0,
-      "total": 0,
-      "category": "guessed retail category e.g. Grocery, Apparel, Cosmetics, Dairy, Hardware, Services",
-      "confidence": "high | medium | low"
-    }
-  ]
-}
-`)
+	sb.WriteString("2. FLEXIBLE ATTRIBUTES: Put Brand, Color, Shade, Size, Pack, Flavor, Material, or Service details in 'spec'.\n")
+	sb.WriteString("3. KHATA: 'jama'/'paid'/'vasool'/'received' -> transaction_type: 'PAYMENT'. Otherwise -> 'CREDIT'.\n")
+	sb.WriteString("4. SELF-CORRECTION & MISTAKE REMOVAL: Speakers often correct themselves mid-sentence. ALWAYS discard the mistaken part and keep ONLY the final corrected value!\n")
+	sb.WriteString("   - '5 kilo aalu, nahi nahi 6 kilo aalu' -> ONLY 1 item: name: 'Aalu', qty: 6, unit: 'Kg' (ignore 5 kilo)\n")
+	sb.WriteString("   - 'Kurti 300 rupaye, sorry 350' -> rate: 350\n")
+	sb.WriteString("   - '2 maggi, cancel karo, 3 yippee' -> ONLY 'Yippee' qty: 3 (ignore maggi)\n")
+	sb.WriteString("   - 'Ramesh 500 udhar, matlab 400' -> total_amount: 400\n")
+	sb.WriteString("5. PHONETIC TYPO REPAIR: Fix minor speech-to-text spelling/phonetic errors using retail & shop-vertical context (e.g. 'inar' -> 'Inner', 'saalt' -> 'Salt').\n")
 
 	if len(prodNames) > 0 {
 		sb.WriteString("\nKnown store products (prefer exact spelling if spoken item matches, otherwise keep spoken name for new items):\n")
