@@ -44,16 +44,8 @@ func (c *KhataController) RecordCredit(w http.ResponseWriter, r *http.Request) {
 
 	tx, err := c.service.RecordCredit(r.Context(), claims.UserID, input)
 	if err != nil {
-<<<<<<< HEAD
-		writeServiceError(w, err, http.StatusBadRequest)
-=======
 		zap.L().Error("Khata RecordCredit failed", zap.Error(err), zap.String("mobile", input.CustomerMobile))
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
-			return
-		}
-		reuse.Error(w, http.StatusBadRequest, err.Error())
->>>>>>> a881900e72827d149bd25aea8625c0c54b66ff10
+		writeServiceError(w, err, http.StatusBadRequest)
 		return
 	}
 
@@ -83,16 +75,8 @@ func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) 
 
 	tx, err := c.service.RecordPayment(r.Context(), claims.UserID, customerMobile, input)
 	if err != nil {
-<<<<<<< HEAD
-		writeServiceError(w, err, http.StatusBadRequest)
-=======
 		zap.L().Error("Khata RecordPayment failed", zap.Error(err), zap.String("mobile", customerMobile))
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
-			return
-		}
-		reuse.Error(w, http.StatusBadRequest, err.Error())
->>>>>>> a881900e72827d149bd25aea8625c0c54b66ff10
+		writeServiceError(w, err, http.StatusBadRequest)
 		return
 	}
 
