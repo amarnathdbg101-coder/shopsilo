@@ -157,14 +157,23 @@ func (s *AIService) ParseVoiceEntry(
 		TransactionType string `json:"transaction_type"`
 		TotalAmount     float64 `json:"total_amount"`
 		Items           []struct {
-			Name       string  `json:"name"`
-			Spec       string  `json:"spec"`
-			Qty        float64 `json:"qty"`
-			Unit       string  `json:"unit"`
-			Rate       float64 `json:"rate"`
-			Total      float64 `json:"total"`
-			Category   string  `json:"category"`
-			Confidence string  `json:"confidence"`
+			Name          string  `json:"name"`
+			Spec          string  `json:"spec"`
+			Qty           float64 `json:"qty"`
+			Unit          string  `json:"unit"`
+			Rate          float64 `json:"rate"`
+			Total         float64 `json:"total"`
+			CostPrice     float64 `json:"cost_price"`
+			SellingPrice  float64 `json:"selling_price"`
+			MRP           float64 `json:"mrp"`
+			MinPrice      float64 `json:"min_price"`
+			ProfitPercent float64 `json:"profit_percent"`
+			Attributes    []struct {
+				Key   string `json:"key"`
+				Value string `json:"value"`
+			} `json:"attributes"`
+			Category   string `json:"category"`
+			Confidence string `json:"confidence"`
 		} `json:"items"`
 	}
 	if uErr := json.Unmarshal([]byte(cleanJSON), &aiOut); uErr != nil {
@@ -188,15 +197,45 @@ func (s *AIService) ParseVoiceEntry(
 		if name == "" {
 			continue
 		}
+		attrs := make(map[string]string)
+		for _, a := range rawIt.Attributes {
+			k := strings.TrimSpace(a.Key)
+			v := strings.TrimSpace(a.Value)
+			if k != "" && v != "" {
+				attrs[k] = v
+			}
+		}
+
+		sell := rawIt.SellingPrice
+		cost := rawIt.CostPrice
+		profitPct := rawIt.ProfitPercent
+		if cost > 0 && profitPct > 0 && sell <= 0 {
+			sell = math.Round(cost*(1+profitPct/100)*100) / 100
+		} else if cost > 0 && sell > 0 && profitPct <= 0 {
+			profitPct = math.Round(((sell-cost)/cost)*1000) / 10
+		}
+		rate := rawIt.Rate
+		if rate <= 0 && sell > 0 {
+			rate = sell
+		} else if sell <= 0 && rate > 0 && module == "inventory" {
+			sell = rate
+		}
+
 		it := dto.VoiceParsedItem{
-			Name:       name,
-			Spec:       strings.TrimSpace(rawIt.Spec),
-			Qty:        rawIt.Qty,
-			Unit:       rawIt.Unit,
-			Rate:       rawIt.Rate,
-			Total:      rawIt.Total,
-			Category:   strings.TrimSpace(rawIt.Category),
-			Confidence: strings.ToLower(strings.TrimSpace(rawIt.Confidence)),
+			Name:          name,
+			Spec:          strings.TrimSpace(rawIt.Spec),
+			Qty:           rawIt.Qty,
+			Unit:          rawIt.Unit,
+			Rate:          rate,
+			Total:         rawIt.Total,
+			CostPrice:     cost,
+			SellingPrice:  sell,
+			MRP:           rawIt.MRP,
+			MinPrice:      rawIt.MinPrice,
+			ProfitPercent: profitPct,
+			Attributes:    attrs,
+			Category:      strings.TrimSpace(rawIt.Category),
+			Confidence:    strings.ToLower(strings.TrimSpace(rawIt.Confidence)),
 		}
 		ReconcileItemMath(&it)
 		resp.Items = append(resp.Items, it)
@@ -293,106 +332,118 @@ func (s *AIService) enrichVoiceResponseFromDB(
 		return
 	}
 
-	// 1. Enrich Party Name (Wholesaler for Mandi, Customer for Khata)
+	var wg sync.WaitGroup
+
+	// 1. Enrich Party Name (Wholesaler for Mandi, Customer for Khata) concurrently
 	if resp.PartyName != "" && (resp.Module == "mandi" || resp.Module == "khata") {
-		var matchedID, matchedName, matchedPhone string
-		var sim float64
-		var q string
-		if resp.Module == "khata" {
-			q = `SELECT id::text, customer_name, COALESCE(NULLIF(customer_mobile, ''), COALESCE(customer_phone, '')),
-			            similarity(LOWER(customer_name), LOWER($2)) AS sim
-			     FROM customer_khata WHERE shop_id = $1
-			     ORDER BY sim DESC LIMIT 1`
-		} else {
-			q = `SELECT id::text, name, COALESCE(phone, ''),
-			            similarity(LOWER(name), LOWER($2)) AS sim
-			     FROM wholesalers WHERE shop_id = $1
-			     ORDER BY sim DESC LIMIT 1`
-		}
-		if err := db.QueryRow(ctx, q, shopID, resp.PartyName).Scan(&matchedID, &matchedName, &matchedPhone, &sim); err == nil {
-			if sim >= 0.50 {
-				resp.MatchedPartyID = matchedID
-				resp.PartyName = matchedName
-				if resp.PartyPhone == "" {
-					resp.PartyPhone = matchedPhone
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var matchedID, matchedName, matchedPhone string
+			var sim float64
+			var q string
+			if resp.Module == "khata" {
+				q = `SELECT id::text, customer_name, COALESCE(NULLIF(customer_mobile, ''), COALESCE(customer_phone, '')),
+				            similarity(LOWER(customer_name), LOWER($2)) AS sim
+				     FROM customer_khata WHERE shop_id = $1
+				     ORDER BY sim DESC LIMIT 1`
+			} else {
+				q = `SELECT id::text, name, COALESCE(phone, ''),
+				            similarity(LOWER(name), LOWER($2)) AS sim
+				     FROM wholesalers WHERE shop_id = $1
+				     ORDER BY sim DESC LIMIT 1`
+			}
+			if err := db.QueryRow(ctx, q, shopID, resp.PartyName).Scan(&matchedID, &matchedName, &matchedPhone, &sim); err == nil {
+				if sim >= 0.50 {
+					resp.MatchedPartyID = matchedID
+					resp.PartyName = matchedName
+					if resp.PartyPhone == "" {
+						resp.PartyPhone = matchedPhone
+					}
+					resp.IsNewParty = false
+				} else if sim >= 0.30 {
+					resp.IsNewParty = true
+					resp.SuggestedPartyName = matchedName
+				} else {
+					resp.IsNewParty = true
 				}
-				resp.IsNewParty = false
-			} else if sim >= 0.30 {
-				resp.IsNewParty = true
-				resp.SuggestedPartyName = matchedName
 			} else {
 				resp.IsNewParty = true
 			}
-		} else {
-			resp.IsNewParty = true
-		}
+		}()
 	}
 
-	// 2. Enrich Each Item against `products` & `procurement_items` history
+	// 2. Enrich Each Item concurrently against `products` & `procurement_items` history
 	for i := range resp.Items {
-		it := &resp.Items[i]
-		var prodID, prodName, prodUnit, prodCat string
-		var sellPrice, costPrice float64
-		var sim float64
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			it := &resp.Items[idx]
+			var prodID, prodName, prodUnit, prodCat string
+			var sellPrice, costPrice float64
+			var sim float64
 
-		err := db.QueryRow(ctx,
-			`SELECT id::text, name, COALESCE(unit, 'Pcs'), COALESCE(category, 'General Store'),
-			        COALESCE(price, 0), COALESCE(cost_price, 0), similarity(LOWER(name), LOWER($2)) AS sim
-			 FROM products
-			 WHERE shop_id = $1 AND is_deleted = false
-			 ORDER BY sim DESC LIMIT 1`,
-			shopID, it.Name,
-		).Scan(&prodID, &prodName, &prodUnit, &prodCat, &sellPrice, &costPrice, &sim)
+			err := db.QueryRow(ctx,
+				`SELECT id::text, name, COALESCE(unit, 'Pcs'), COALESCE(category, 'General Store'),
+				        COALESCE(price, 0), COALESCE(cost_price, 0), similarity(LOWER(name), LOWER($2)) AS sim
+				 FROM products
+				 WHERE shop_id = $1 AND is_deleted = false
+				 ORDER BY sim DESC LIMIT 1`,
+				shopID, it.Name,
+			).Scan(&prodID, &prodName, &prodUnit, &prodCat, &sellPrice, &costPrice, &sim)
 
-		if err == nil && sim >= 0.50 {
-			it.MatchedProductID = prodID
-			it.MatchedProductName = prodName
-			it.SellingPrice = sellPrice
-			it.CostPrice = costPrice
-			it.IsNewItem = false
-			if it.Category == "" {
-				it.Category = prodCat
-			}
-			if it.Unit == "" || it.Unit == "Pcs" {
-				if strings.TrimSpace(prodUnit) != "" {
-					it.Unit = NormalizeWholesaleUnit(prodUnit)
+			if err == nil && sim >= 0.50 {
+				it.MatchedProductID = prodID
+				it.MatchedProductName = prodName
+				it.SellingPrice = sellPrice
+				it.CostPrice = costPrice
+				it.IsNewItem = false
+				if it.Category == "" {
+					it.Category = prodCat
+				}
+				if it.Unit == "" || it.Unit == "Pcs" {
+					if strings.TrimSpace(prodUnit) != "" {
+						it.Unit = NormalizeWholesaleUnit(prodUnit)
+					}
+				}
+				// Auto-fill missing rate from catalog
+				if it.Rate <= 0 {
+					if resp.Module == "billing" && sellPrice > 0 {
+						it.Rate = sellPrice
+						it.RateSource = "catalog"
+					} else if costPrice > 0 {
+						it.Rate = costPrice
+						it.RateSource = "catalog"
+					} else if sellPrice > 0 && resp.Module == "inventory" {
+						it.Rate = sellPrice
+						it.RateSource = "catalog"
+					}
+				}
+			} else {
+				it.IsNewItem = true
+				if err == nil && sim >= 0.30 {
+					it.SuggestedProductName = prodName
+				}
+				// Fallback: check procurement_items history for last known rate
+				if it.Rate <= 0 && (resp.Module == "mandi" || resp.Module == "inventory") {
+					var histRate float64
+					if hErr := db.QueryRow(ctx,
+						`SELECT estimated_price FROM procurement_items
+						 WHERE shop_id = $1 AND LOWER(name) = LOWER($2) AND estimated_price > 0
+						 ORDER BY created_at DESC LIMIT 1`,
+						shopID, it.Name,
+					).Scan(&histRate); hErr == nil && histRate > 0 {
+						it.Rate = histRate
+						it.RateSource = "history"
+					}
 				}
 			}
-			// Auto-fill missing rate from catalog
-			if it.Rate <= 0 {
-				if resp.Module == "billing" && sellPrice > 0 {
-					it.Rate = sellPrice
-					it.RateSource = "catalog"
-				} else if costPrice > 0 {
-					it.Rate = costPrice
-					it.RateSource = "catalog"
-				} else if sellPrice > 0 && resp.Module == "inventory" {
-					it.Rate = sellPrice
-					it.RateSource = "catalog"
-				}
-			}
-		} else {
-			it.IsNewItem = true
-			if err == nil && sim >= 0.30 {
-				it.SuggestedProductName = prodName
-			}
-			// Fallback: check procurement_items history for last known rate
-			if it.Rate <= 0 && (resp.Module == "mandi" || resp.Module == "inventory") {
-				var histRate float64
-				if hErr := db.QueryRow(ctx,
-					`SELECT estimated_price FROM procurement_items
-					 WHERE shop_id = $1 AND LOWER(name) = LOWER($2) AND estimated_price > 0
-					 ORDER BY created_at DESC LIMIT 1`,
-					shopID, it.Name,
-				).Scan(&histRate); hErr == nil && histRate > 0 {
-					it.Rate = histRate
-					it.RateSource = "history"
-				}
-			}
-		}
 
-		ReconcileItemMath(it)
+			ReconcileItemMath(it)
+		}(i)
 	}
+
+	wg.Wait()
 }
 
 func voiceEntryResponseSchema() map[string]any {
@@ -449,6 +500,38 @@ func voiceEntryResponseSchema() map[string]any {
 							"type":        "NUMBER",
 							"description": "Line total in INR (qty * rate).",
 						},
+						"cost_price": map[string]any{
+							"type":        "NUMBER",
+							"description": "Purchase / kharid cost per unit in INR (for inventory).",
+						},
+						"selling_price": map[string]any{
+							"type":        "NUMBER",
+							"description": "Selling / bikri price per unit in INR (for inventory).",
+						},
+						"mrp": map[string]any{
+							"type":        "NUMBER",
+							"description": "Printed MRP per unit in INR if spoken.",
+						},
+						"min_price": map[string]any{
+							"type":        "NUMBER",
+							"description": "Minimum selling price below which not to sell ('isse kam me nahi dena').",
+						},
+						"profit_percent": map[string]any{
+							"type":        "NUMBER",
+							"description": "Desired profit percentage if spoken (e.g. '20 percent profit' -> 20).",
+						},
+						"attributes": map[string]any{
+							"type":        "ARRAY",
+							"description": "Flexible custom attributes like Color, Size, Brand, Material, Shade.",
+							"items": map[string]any{
+								"type": "OBJECT",
+								"properties": map[string]any{
+									"key":   map[string]any{"type": "STRING"},
+									"value": map[string]any{"type": "STRING"},
+								},
+								"required": []string{"key", "value"},
+							},
+						},
 						"category": map[string]any{
 							"type":        "STRING",
 							"description": "Retail category e.g. Grocery, Apparel, Cosmetics, Dairy, Hardware, Services.",
@@ -488,8 +571,9 @@ func buildVoiceEntryPrompt(
 	sb.WriteString("   - '12 piece ka aaina' / '12 पीस का मेहंदी' -> name: 'Aaina' / 'Mehandi', qty: 12, unit: 'Pcs'\n")
 	sb.WriteString("   - '50 biscuit 500 rupaye' -> name: 'Biscuit', qty: 50, unit: 'Pcs', rate: 10, total: 500\n")
 	sb.WriteString("   - '75 meter kapda' -> name: 'Kapda', qty: 75, unit: 'Meter'\n")
-	sb.WriteString("2. FLEXIBLE ATTRIBUTES: Put Brand, Color, Shade, Size, Pack, Flavor, Material, or Service details in 'spec'.\n")
-	sb.WriteString("3. KHATA: 'jama'/'paid'/'vasool'/'received' -> transaction_type: 'PAYMENT'. Otherwise -> 'CREDIT'.\n")
+	sb.WriteString("2. FLEXIBLE ATTRIBUTES: Put Brand, Color, Shade, Size, Pack, Flavor, Material, or Service details in 'spec' AND as key-value pairs in 'attributes' (e.g. Color=Red, Size=XL, Brand=Jockey).\n")
+	sb.WriteString("3. INVENTORY PRICING: Extract 'cost_price' (kharid), 'selling_price' (bechna), 'mrp', 'min_price' (isse kam nahi dena), and 'profit_percent' (e.g. '20% profit').\n")
+	sb.WriteString("4. KHATA: 'jama'/'paid'/'vasool'/'received' -> transaction_type: 'PAYMENT'. Otherwise -> 'CREDIT'.\n")
 	sb.WriteString("4. SELF-CORRECTION & MISTAKE REMOVAL: Speakers often correct themselves mid-sentence. ALWAYS discard the mistaken part and keep ONLY the final corrected value!\n")
 	sb.WriteString("   - '5 kilo aalu, nahi nahi 6 kilo aalu' -> ONLY 1 item: name: 'Aalu', qty: 6, unit: 'Kg' (ignore 5 kilo)\n")
 	sb.WriteString("   - 'Kurti 300 rupaye, sorry 350' -> rate: 350\n")

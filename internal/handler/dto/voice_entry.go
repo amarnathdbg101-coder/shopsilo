@@ -13,22 +13,26 @@ type VoiceEntryRequest struct {
 
 // VoiceParsedItem represents a single structured line item extracted from voice and enriched via PostgreSQL.
 type VoiceParsedItem struct {
-	Name                 string  `json:"name"`
-	Spec                 string  `json:"spec"` // Size / Color / Brand / Variant (e.g., "XL • Red")
-	Qty                  float64 `json:"qty"`
-	Unit                 string  `json:"unit"`
-	Rate                 float64 `json:"rate"`
-	Total                float64 `json:"total"`
-	RateSource           string  `json:"rate_source"` // "spoken" | "history" | "catalog" | "none"
-	Category             string  `json:"category"`
-	MatchedProductID     string  `json:"matched_product_id,omitempty"`
-	MatchedProductName   string  `json:"matched_product_name,omitempty"`
-	SellingPrice         float64 `json:"selling_price,omitempty"`
-	CostPrice            float64 `json:"cost_price,omitempty"`
-	IsNewItem            bool    `json:"is_new_item"`
-	SuggestedProductName string  `json:"suggested_product_name,omitempty"` // "Did you mean?" for 0.30..0.49 similarity
-	Confidence           string  `json:"confidence"`                       // "high" | "medium" | "low"
-	MathVerified         bool    `json:"math_verified"`
+	Name                 string            `json:"name"`
+	Spec                 string            `json:"spec"` // Size / Color / Brand / Variant (e.g., "XL • Red")
+	Qty                  float64           `json:"qty"`
+	Unit                 string            `json:"unit"`
+	Rate                 float64           `json:"rate"`
+	Total                float64           `json:"total"`
+	RateSource           string            `json:"rate_source"` // "spoken" | "history" | "catalog" | "none"
+	Category             string            `json:"category"`
+	MatchedProductID     string            `json:"matched_product_id,omitempty"`
+	MatchedProductName   string            `json:"matched_product_name,omitempty"`
+	SellingPrice         float64           `json:"selling_price,omitempty"`
+	CostPrice            float64           `json:"cost_price,omitempty"`
+	MRP                  float64           `json:"mrp,omitempty"`
+	MinPrice             float64           `json:"min_price,omitempty"`
+	ProfitPercent        float64           `json:"profit_percent,omitempty"`
+	Attributes           map[string]string `json:"attributes,omitempty"`
+	IsNewItem            bool              `json:"is_new_item"`
+	SuggestedProductName string            `json:"suggested_product_name,omitempty"` // "Did you mean?" for 0.30..0.49 similarity
+	Confidence           string            `json:"confidence"`                       // "high" | "medium" | "low"
+	MathVerified         bool              `json:"math_verified"`
 }
 
 // VoiceEntryResponse is the enriched, review-ready payload returned to Flutter for 1-tap confirmation.
