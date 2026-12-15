@@ -123,6 +123,26 @@ func (s *AIService) ParseVoiceEntry(
 		return nil
 	})
 	if err != nil {
+		zap.L().Warn("ParseVoiceEntry schema call failed, retrying without response_schema", zap.Error(err))
+		payload.GenerationConfig.ResponseSchema = nil
+		err = s.gemini.GenerateContent(ctx, getGeminiModels(), payload, opts, func(respBody []byte) error {
+			var parsedResp geminiCandidateResponse
+			if uErr := json.Unmarshal(respBody, &parsedResp); uErr != nil {
+				return fmt.Errorf("failed to parse gemini response: %w", uErr)
+			}
+			if len(parsedResp.Candidates) == 0 || len(parsedResp.Candidates[0].Content.Parts) == 0 {
+				return errors.New("empty candidate response from gemini")
+			}
+			text := parsedResp.Candidates[0].Content.Parts[0].Text
+			if text == "" {
+				return errors.New("empty text response from gemini")
+			}
+			rawReply = text
+			return nil
+		})
+	}
+	if err != nil {
+		zap.L().Error("ParseVoiceEntry failed", zap.Error(err))
 		return nil, fmt.Errorf("voice AI processing failed: %w", err)
 	}
 	if usedModel == "" {
@@ -393,8 +413,7 @@ func voiceEntryResponseSchema() map[string]any {
 			},
 			"transaction_type": map[string]any{
 				"type":        "STRING",
-				"enum":        []string{"CREDIT", "PAYMENT", ""},
-				"description": "For khata: CREDIT (udhar/baki) or PAYMENT (jama/paid/received), else empty.",
+				"description": "For khata: CREDIT (udhar/baki) or PAYMENT (jama/paid/received), else empty string.",
 			},
 			"total_amount": map[string]any{
 				"type":        "NUMBER",
