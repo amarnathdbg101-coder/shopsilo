@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"shopMe/internal/handler/dto"
+	"shopMe/internal/utils"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -35,11 +36,11 @@ func (r *ReturnLookupRepo) FindPastPurchases(ctx context.Context, filter dto.Ret
 
 	whereClauses := []string{
 		"b.shop_id = $1",
-		fmt.Sprintf("b.created_at >= NOW() - INTERVAL '%d days'", days),
+		"b.created_at >= NOW() - ($2::int * INTERVAL '1 day')",
 		"b.status != 'cancelled'",
 	}
-	args := []any{filter.ShopID}
-	argIdx := 2
+	args := []any{filter.ShopID, days}
+	argIdx := 3
 
 	if filter.CustomerPhone != "" {
 		whereClauses = append(whereClauses, fmt.Sprintf("b.customer_phone = $%d", argIdx))
@@ -60,10 +61,18 @@ func (r *ReturnLookupRepo) FindPastPurchases(ctx context.Context, filter dto.Ret
 	}
 
 	if filter.Barcode != "" {
-		// Look up product by barcode
-		whereClauses = append(whereClauses, fmt.Sprintf("(p.barcode = $%d OR p.sku = $%d)", argIdx, argIdx))
-		args = append(args, filter.Barcode)
-		argIdx++
+		cleanCode := utils.CleanBarcode(filter.Barcode)
+		variants := utils.GenerateBarcodeVariants(cleanCode)
+		if len(variants) == 0 {
+			variants = []string{cleanCode}
+		}
+		whereClauses = append(whereClauses, fmt.Sprintf("(p.attributes->>'barcode' = ANY($%d) OR p.attributes->>'Barcode' = ANY($%d) OR UPPER(TRIM(COALESCE(p.sku, ''))) = ANY($%d))", argIdx, argIdx, argIdx+1))
+		upperVariants := make([]string, 0, len(variants))
+		for _, v := range variants {
+			upperVariants = append(upperVariants, strings.ToUpper(v))
+		}
+		args = append(args, variants, upperVariants)
+		argIdx += 2
 	}
 
 	query := fmt.Sprintf(`
@@ -97,6 +106,9 @@ func (r *ReturnLookupRepo) FindPastPurchases(ctx context.Context, filter dto.Ret
 			return nil, err
 		}
 		results = append(results, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return results, nil
 }

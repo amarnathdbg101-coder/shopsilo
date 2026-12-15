@@ -26,6 +26,7 @@ type IPRateLimiter struct {
 	burstLimit  int
 	window      time.Duration
 	stopCleanup chan struct{}
+	stopOnce    sync.Once
 }
 
 // NewIPRateLimiter creates a new rate limiter with background garbage collection and micro-burst protection
@@ -68,9 +69,11 @@ func (l *IPRateLimiter) cleanup() {
 	}
 }
 
-// Stop terminates the background cleanup routine
+// Stop terminates the background cleanup routine safely.
 func (l *IPRateLimiter) Stop() {
-	close(l.stopCleanup)
+	l.stopOnce.Do(func() {
+		close(l.stopCleanup)
+	})
 }
 
 // CheckAndAllow checks if the given IP is within the rate limit and burst quota
@@ -91,14 +94,14 @@ func (l *IPRateLimiter) CheckAndAllow(ip string) (allowed bool, remaining int, r
 		}
 		l.records[ip] = rec
 		remaining = l.limit - 1
-		resetInSec = int64(time.Until(rec.windowEnd).Seconds())
+		resetInSec = int64(rec.windowEnd.Sub(now).Seconds())
 		if resetInSec < 0 {
 			resetInSec = 0
 		}
 		return true, remaining, resetInSec
 	}
 
-	resetInSec = int64(time.Until(rec.windowEnd).Seconds())
+	resetInSec = int64(rec.windowEnd.Sub(now).Seconds())
 	if resetInSec < 0 {
 		resetInSec = 0
 	}
@@ -147,11 +150,11 @@ func ExtractIP(r *http.Request) string {
 		return strings.TrimSpace(cfIP)
 	}
 
-	// 2. Check X-Forwarded-For header (first entry is client)
+	// 2. Check X-Forwarded-For header (first entry is client, zero slice allocation)
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		if len(parts) > 0 && strings.TrimSpace(parts[0]) != "" {
-			return strings.TrimSpace(parts[0])
+		first, _, _ := strings.Cut(xff, ",")
+		if trimmed := strings.TrimSpace(first); trimmed != "" {
+			return trimmed
 		}
 	}
 

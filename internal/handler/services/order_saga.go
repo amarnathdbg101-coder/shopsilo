@@ -79,8 +79,9 @@ func (c *sagaCoordinator) Run(ctx context.Context) error {
 		return nil
 	}
 
-	// Compensation in reverse order
-	compCtx := context.Background()
+	// Compensation in reverse order with bounded timeout so hung DB calls cannot leak goroutines
+	compCtx, cancelComp := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelComp()
 	for i := len(executed) - 1; i >= 0; i-- {
 		step := executed[i]
 		if step.compensate != nil {

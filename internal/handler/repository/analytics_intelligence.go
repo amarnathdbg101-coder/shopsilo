@@ -196,7 +196,7 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 				LEFT JOIN products p ON p.id::text = i.product_id::text
 				WHERE b.shop_id = $1
 				  AND COALESCE(b.status, '') <> 'cancelled'
-				  AND (b.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $2::date AND $3::date
+				  AND b.created_at >= $2 AND b.created_at < $3
 				GROUP BY i.product_id
 			),
 			daily_qty AS (
@@ -208,7 +208,7 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 				JOIN pos_bills b ON b.id = i.bill_id
 				WHERE b.shop_id = $1
 				  AND COALESCE(b.status, '') <> 'cancelled'
-				  AND (b.created_at AT TIME ZONE 'Asia/Kolkata')::date >= ($3::date - INTERVAL '45 days')
+				  AND b.created_at >= $4
 				GROUP BY i.product_id, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date
 			),
 			xyz_stats AS (
@@ -257,7 +257,8 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 			FROM abc_ranked
 			ORDER BY revenue DESC, blocked_capital DESC
 		`
-		rows, err := r.db.Query(ctx, query, shopID, fromDate.Format("2006-01-02"), toDate.Format("2006-01-02"))
+		abc45StartUTC := endUTC.AddDate(0, 0, -45)
+		rows, err := r.db.Query(ctx, query, shopID, startUTC, endUTC, abc45StartUTC)
 		if err != nil {
 			abcErr = err
 			return

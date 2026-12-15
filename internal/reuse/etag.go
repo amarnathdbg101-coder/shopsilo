@@ -30,10 +30,14 @@ func CheckAndSetETag(w http.ResponseWriter, r *http.Request, dataVersion string)
 		return false
 	}
 
-	// RFC 7232: Check exact match or weak match against comma-separated tokens
-	for _, token := range strings.Split(ifNoneMatch, ",") {
+	// RFC 7232: Check exact match or weak match against comma-separated tokens (zero slice allocation)
+	cleanETag := strings.TrimPrefix(etag, "W/")
+	rest := ifNoneMatch
+	for rest != "" {
+		var token string
+		token, rest, _ = strings.Cut(rest, ",")
 		token = strings.TrimSpace(token)
-		if token == "*" || token == etag || strings.TrimPrefix(token, "W/") == strings.TrimPrefix(etag, "W/") {
+		if token == "*" || token == etag || strings.TrimPrefix(token, "W/") == cleanETag {
 			w.WriteHeader(http.StatusNotModified)
 			return true
 		}

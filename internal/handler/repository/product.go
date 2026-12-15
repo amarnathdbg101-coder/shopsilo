@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // generateUUIDv4 generates an RFC 4122 version 4 UUID for ultra-fast bulk product & inventory ingestion.
@@ -747,6 +748,19 @@ func (r *ProductRepo) FindBySlug(ctx context.Context, slug string) (*model.Produ
 }
 
 func (r *ProductRepo) FindBySKU(ctx context.Context, shopID, sku string) (*model.Product, error) {
+	cleanCode := utils.CleanBarcode(sku)
+	if cleanCode == "" {
+		return nil, ErrProductNotFound
+	}
+	variants := utils.GenerateBarcodeVariants(cleanCode)
+	if len(variants) == 0 {
+		variants = []string{cleanCode}
+	}
+	upperVariants := make([]string, 0, len(variants))
+	for _, v := range variants {
+		upperVariants = append(upperVariants, strings.ToUpper(v))
+	}
+
 	query := `
 		SELECT p.id, p.shop_id, p.name, p.slug, COALESCE(p.description, ''), p.sku, p.price, COALESCE(p.cost_price, 0), COALESCE(p.compare_price, 0),
 		       COALESCE(p.category_id::text, ''), COALESCE(p.images, '[]'::jsonb), COALESCE(p.weight, 0), p.is_active, p.is_featured, COALESCE(p.tags, '{}'), COALESCE(p.attributes, '{}'::jsonb), p.created_at, p.updated_at,
@@ -755,20 +769,26 @@ func (r *ProductRepo) FindBySKU(ctx context.Context, shopID, sku string) (*model
 		FROM products p
 		LEFT JOIN inventory i ON i.product_id = p.id
 		WHERE p.shop_id = $1 AND (
-			UPPER(TRIM(p.sku)) = UPPER(TRIM($2))
-			OR p.attributes->>'barcode' = TRIM($2)
-			OR p.attributes->>'Barcode' = TRIM($2)
-			OR p.attributes->>'sku' = TRIM($2)
-			OR p.id::text = TRIM($2)
-			OR p.attributes::text ILIKE '%' || TRIM($2) || '%'
+			p.attributes->>'barcode' = ANY($2)
+			OR p.attributes->>'Barcode' = ANY($2)
+			OR UPPER(TRIM(p.sku)) = ANY($3)
+			OR p.attributes->>'sku' = ANY($2)
+			OR p.id::text = $4
 		)
+		ORDER BY
+			CASE
+				WHEN p.attributes->>'barcode' = ANY($2) OR p.attributes->>'Barcode' = ANY($2) THEN 0
+				WHEN UPPER(TRIM(p.sku)) = ANY($3) THEN 1
+				WHEN p.attributes->>'sku' = ANY($2) THEN 2
+				ELSE 3
+			END
 		LIMIT 1
 	`
 	p := &model.Product{}
 	var imagesBytes, attributesBytes []byte
 	inv := &model.Inventory{}
 
-	err := r.db.QueryRow(ctx, query, shopID, sku).Scan(
+	err := r.db.QueryRow(ctx, query, shopID, variants, upperVariants, cleanCode).Scan(
 		&p.ID,
 		&p.ShopID,
 		&p.Name,
@@ -1083,22 +1103,8 @@ func (r *ProductRepo) FindAll(ctx context.Context, filter dto.ProductFilter) ([]
 	}
 
 	whereSQL := strings.Join(whereClauses, " AND ")
-
-	// 1. Get total count first (more efficient than COUNT(*) OVER() in PostgreSQL for large sets)
+	countArgs := append([]any(nil), args...)
 	countQuery := fmt.Sprintf(`SELECT COUNT(*) FROM products p WHERE %s`, whereSQL)
-	var totalCount int
-	err := r.db.QueryRow(ctx, countQuery, args...).Scan(&totalCount)
-	if err != nil {
-		r.logger.Error("failed to count products", zap.Error(err))
-		return nil, 0, err
-	}
-
-	if totalCount == 0 {
-		if cacheKey != "" {
-			r.setCachedSearch(cacheKey, []*model.Product{}, 0)
-		}
-		return []*model.Product{}, 0, nil
-	}
 
 	orderBy := "p.created_at DESC"
 	var geoDistOrder string
@@ -1152,93 +1158,116 @@ func (r *ProductRepo) FindAll(ctx context.Context, filter dto.ProductFilter) ([]
 		LIMIT $%d OFFSET $%d
 	`, whereSQL, orderBy, argIdx, argIdx+1)
 
-	args = append(args, limit, offset)
+	rowArgs := append(args, limit, offset)
 
-	rows, err := r.db.Query(ctx, query, args...)
-	if err != nil {
-		r.logger.Error("failed to query products", zap.Error(err))
-		return nil, 0, err
-	}
-	defer rows.Close()
-
+	var totalCount int
 	var products []*model.Product
+	g, gCtx := errgroup.WithContext(ctx)
 
-	for rows.Next() {
-		p := &model.Product{}
-		var imagesBytes, attributesBytes []byte
-		inv := &model.Inventory{}
+	// Run COUNT(*) and SELECT rows concurrently to cut paginated query latency in half
+	g.Go(func() error {
+		if err := r.db.QueryRow(gCtx, countQuery, countArgs...).Scan(&totalCount); err != nil {
+			r.logger.Error("failed to count products", zap.Error(err))
+			return err
+		}
+		return nil
+	})
 
-		err := rows.Scan(
-			&p.ID,
-			&p.ShopID,
-			&p.Name,
-			&p.Slug,
-			&p.Description,
-			&p.SKU,
-			&p.Price,
-			&p.CostPrice,
-			&p.ComparePrice,
-			&p.CategoryID,
-			&imagesBytes,
-			&p.Weight,
-			&p.IsActive,
-			&p.IsFeatured,
-			&p.Tags,
-			&attributesBytes,
-			&p.CreatedAt,
-			&p.UpdatedAt,
-			&inv.Quantity,
-			&inv.ReservedQuantity,
-			&inv.LowStockThreshold,
-			&p.DecimalStock,
-			&p.ShopName,
-			&p.ShopSlug,
-			&p.ShopPhone,
-			&p.ShopAddress,
-			&p.ShopCity,
-			&p.ShopLatitude,
-			&p.ShopLongitude,
-			&p.CategoryName,
-			&p.IsPricePublic,
-			&p.GSTRate,
-			&p.HSNCode,
-			&p.IsTaxInclusive,
-			&p.BaseUnit,
-			&p.PackUnit,
-			&p.PackSize,
-			&p.PackPrice,
-			&p.DefaultReorderPacks,
-			&p.TrackExpiry,
-			&p.IsQuickPOS,
-		)
+	g.Go(func() error {
+		rows, err := r.db.Query(gCtx, query, rowArgs...)
 		if err != nil {
-			r.logger.Error("failed to scan product row", zap.Error(err))
-			return nil, 0, err
+			r.logger.Error("failed to query products", zap.Error(err))
+			return err
 		}
+		defer rows.Close()
 
-		p.Images = []string{}
-		if len(imagesBytes) > 0 {
-			_ = json.Unmarshal(imagesBytes, &p.Images)
-		}
+		list := make([]*model.Product, 0, limit)
+		for rows.Next() {
+			p := &model.Product{}
+			var imagesBytes, attributesBytes []byte
+			inv := &model.Inventory{}
 
-		p.Attributes = make(map[string]interface{})
-		if len(attributesBytes) > 0 {
-			_ = json.Unmarshal(attributesBytes, &p.Attributes)
-		}
-
-		if p.CategoryName == "" && p.Attributes != nil {
-			if cName, ok := p.Attributes["category_name"].(string); ok && cName != "" {
-				p.CategoryName = cName
-			} else if cName, ok := p.Attributes["category"].(string); ok && cName != "" {
-				p.CategoryName = cName
+			err := rows.Scan(
+				&p.ID,
+				&p.ShopID,
+				&p.Name,
+				&p.Slug,
+				&p.Description,
+				&p.SKU,
+				&p.Price,
+				&p.CostPrice,
+				&p.ComparePrice,
+				&p.CategoryID,
+				&imagesBytes,
+				&p.Weight,
+				&p.IsActive,
+				&p.IsFeatured,
+				&p.Tags,
+				&attributesBytes,
+				&p.CreatedAt,
+				&p.UpdatedAt,
+				&inv.Quantity,
+				&inv.ReservedQuantity,
+				&inv.LowStockThreshold,
+				&p.DecimalStock,
+				&p.ShopName,
+				&p.ShopSlug,
+				&p.ShopPhone,
+				&p.ShopAddress,
+				&p.ShopCity,
+				&p.ShopLatitude,
+				&p.ShopLongitude,
+				&p.CategoryName,
+				&p.IsPricePublic,
+				&p.GSTRate,
+				&p.HSNCode,
+				&p.IsTaxInclusive,
+				&p.BaseUnit,
+				&p.PackUnit,
+				&p.PackSize,
+				&p.PackPrice,
+				&p.DefaultReorderPacks,
+				&p.TrackExpiry,
+				&p.IsQuickPOS,
+			)
+			if err != nil {
+				r.logger.Error("failed to scan product row", zap.Error(err))
+				return err
 			}
+
+			p.Images = []string{}
+			if len(imagesBytes) > 0 {
+				_ = json.Unmarshal(imagesBytes, &p.Images)
+			}
+
+			p.Attributes = make(map[string]interface{})
+			if len(attributesBytes) > 0 {
+				_ = json.Unmarshal(attributesBytes, &p.Attributes)
+			}
+
+			if p.CategoryName == "" && p.Attributes != nil {
+				if cName, ok := p.Attributes["category_name"].(string); ok && cName != "" {
+					p.CategoryName = cName
+				} else if cName, ok := p.Attributes["category"].(string); ok && cName != "" {
+					p.CategoryName = cName
+				}
+			}
+
+			inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
+			p.Inventory = inv
+
+			computeProfit(p)
+			list = append(list, p)
 		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		products = list
+		return nil
+	})
 
-		inv.AvailableQuantity = inv.Quantity - inv.ReservedQuantity
-		p.Inventory = inv
-
-		computeProfit(p)
-		products = append(products, p)
+	if err := g.Wait(); err != nil {
+		return nil, 0, err
 	}
 
 	if cacheKey != "" {

@@ -16,11 +16,12 @@ import (
 // CatalogMemoryCache provides sub-millisecond RAM lookups for hot master catalog items.
 // Thread-safe with sync.RWMutex and bounded capacity to prevent memory leaks.
 type CatalogMemoryCache struct {
-	mu      sync.RWMutex
-	items   map[string]*model.MasterCatalogProduct
-	keys    []string // for FIFO/LRU-style bound enforcement
-	maxSize int
-	logger  *zap.Logger
+	mu       sync.RWMutex
+	items    map[string]*model.MasterCatalogProduct
+	keys     []string // circular ring buffer for O(1) FIFO bound enforcement without backing-array leak
+	head     int
+	maxSize  int
+	logger   *zap.Logger
 }
 
 // NewCatalogMemoryCache creates an in-memory cache with specified maximum capacity.
@@ -76,13 +77,15 @@ func (c *CatalogMemoryCache) Set(barcode string, item *model.MasterCatalogProduc
 	for _, v := range variants {
 		key := strings.ToLower(v)
 		if _, exists := c.items[key]; !exists {
-			if len(c.items) >= c.maxSize && len(c.keys) > 0 {
-				// Evict oldest entry
-				oldest := c.keys[0]
-				c.keys = c.keys[1:]
+			if len(c.items) >= c.maxSize && len(c.keys) == c.maxSize {
+				// Evict oldest entry via O(1) ring buffer (zero slice backing-array leak)
+				oldest := c.keys[c.head]
 				delete(c.items, oldest)
+				c.keys[c.head] = key
+				c.head = (c.head + 1) % c.maxSize
+			} else {
+				c.keys = append(c.keys, key)
 			}
-			c.keys = append(c.keys, key)
 		}
 		c.items[key] = item
 	}

@@ -42,12 +42,14 @@ func (r *KhataRepo) GetOrCreateCustomer(ctx context.Context, shopID, customerNam
 		cleanMobile = strings.TrimSpace(customerMobile)
 	}
 
-	digitsMobile := ""
-	for _, ch := range cleanMobile {
-		if ch >= '0' && ch <= '9' {
-			digitsMobile += string(ch)
+	var digitBuf strings.Builder
+	digitBuf.Grow(len(cleanMobile))
+	for i := 0; i < len(cleanMobile); i++ {
+		if ch := cleanMobile[i]; ch >= '0' && ch <= '9' {
+			digitBuf.WriteByte(ch)
 		}
 	}
+	digitsMobile := digitBuf.String()
 	if len(digitsMobile) > 10 {
 		digitsMobile = digitsMobile[len(digitsMobile)-10:]
 	}
@@ -184,12 +186,14 @@ func (r *KhataRepo) RecordTransactionWithTxIdempotency(ctx context.Context, tx p
 	}
 
 	// 1. Lock and fetch current customer khata
-	digitsMobile := ""
-	for _, ch := range cleanMobile {
-		if ch >= '0' && ch <= '9' {
-			digitsMobile += string(ch)
+	var digitBuf strings.Builder
+	digitBuf.Grow(len(cleanMobile))
+	for i := 0; i < len(cleanMobile); i++ {
+		if ch := cleanMobile[i]; ch >= '0' && ch <= '9' {
+			digitBuf.WriteByte(ch)
 		}
 	}
+	digitsMobile := digitBuf.String()
 	if len(digitsMobile) > 10 {
 		digitsMobile = digitsMobile[len(digitsMobile)-10:]
 	}
@@ -323,12 +327,14 @@ func (r *KhataRepo) UpdateCreditLimit(ctx context.Context, shopID, customerMobil
 	if err != nil {
 		cleanMobile = strings.TrimSpace(customerMobile)
 	}
-	digitsMobile := ""
-	for _, ch := range cleanMobile {
-		if ch >= '0' && ch <= '9' {
-			digitsMobile += string(ch)
+	var digitBuf strings.Builder
+	digitBuf.Grow(len(cleanMobile))
+	for i := 0; i < len(cleanMobile); i++ {
+		if ch := cleanMobile[i]; ch >= '0' && ch <= '9' {
+			digitBuf.WriteByte(ch)
 		}
 	}
+	digitsMobile := digitBuf.String()
 	if len(digitsMobile) > 10 {
 		digitsMobile = digitsMobile[len(digitsMobile)-10:]
 	}

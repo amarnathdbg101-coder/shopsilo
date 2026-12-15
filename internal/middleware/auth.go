@@ -24,51 +24,71 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
+func extractBearerToken(r *http.Request) (string, bool) {
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" {
+		tokenStr := r.URL.Query().Get("token")
+		if tokenStr == "" {
+			tokenStr = r.URL.Query().Get("access_token")
+		}
+		if tokenStr != "" {
+			return tokenStr, true
+		}
+		return "", false
+	}
+
+	scheme, tokenStr, ok := strings.Cut(authHeader, " ")
+	if !ok || !strings.EqualFold(scheme, "bearer") || tokenStr == "" {
+		return "", false
+	}
+	return tokenStr, true
+}
+
+func parseJWTClaims(tokenStr string, secretBytes []byte) (*Claims, error) {
+	claims := &Claims{}
+	token, err := jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+		return secretBytes, nil
+	})
+	if err != nil || !token.Valid {
+		return nil, fmt.Errorf("invalid or expired token")
+	}
+	return claims, nil
+}
+
+func writeUnauthorized(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write(body)
+}
+
+var (
+	errMissingAuthBody = []byte(`{"success":false,"error":"missing authorization header"}`)
+	errInvalidAuthBody = []byte(`{"success":false,"error":"invalid authorization header format"}`)
+	errInvalidToken    = []byte(`{"success":false,"error":"invalid or expired token"}`)
+)
+
 func JWTAuth(secret string) func(http.Handler) http.Handler {
 	secretBytes := []byte(secret)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
-			if authHeader == "" {
-				tokenStr := r.URL.Query().Get("token")
-				if tokenStr == "" {
-					tokenStr = r.URL.Query().Get("access_token")
+			tokenStr, ok := extractBearerToken(r)
+			if !ok {
+				if authHeader == "" {
+					writeUnauthorized(w, errMissingAuthBody)
+				} else {
+					writeUnauthorized(w, errInvalidAuthBody)
 				}
-				if tokenStr != "" {
-					authHeader = "Bearer " + tokenStr
-				}
-			}
-
-			if authHeader == "" {
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"success":false,"error":"missing authorization header"}`))
 				return
 			}
 
-			parts := strings.SplitN(authHeader, " ", 2)
-			if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"success":false,"error":"invalid authorization header format"}`))
-				return
-			}
-
-			tokenStr := parts[1]
-			claims := &Claims{}
-
-			token, err := jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (interface{}, error) {
-				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-					return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-				}
-				return secretBytes, nil
-			})
-
-			if err != nil || !token.Valid {
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"success":false,"error":"invalid or expired token"}`))
+			claims, err := parseJWTClaims(tokenStr, secretBytes)
+			if err != nil {
+				writeUnauthorized(w, errInvalidToken)
 				return
 			}
 
@@ -85,39 +105,13 @@ func OptionalJWTAuth(secret string) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authHeader := r.Header.Get("Authorization")
-			if authHeader == "" {
-				tokenStr := r.URL.Query().Get("token")
-				if tokenStr == "" {
-					tokenStr = r.URL.Query().Get("access_token")
-				}
-				if tokenStr != "" {
-					authHeader = "Bearer " + tokenStr
-				}
-			}
-
-			if authHeader == "" {
+			tokenStr, ok := extractBearerToken(r)
+			if !ok {
 				next.ServeHTTP(w, r)
 				return
 			}
 
-			parts := strings.SplitN(authHeader, " ", 2)
-			if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
-				next.ServeHTTP(w, r)
-				return
-			}
-
-			tokenStr := parts[1]
-			claims := &Claims{}
-
-			token, err := jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (interface{}, error) {
-				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-					return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-				}
-				return secretBytes, nil
-			})
-
-			if err == nil && token.Valid {
+			if claims, err := parseJWTClaims(tokenStr, secretBytes); err == nil {
 				ctx := context.WithValue(r.Context(), ContextKeyUser, claims)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return

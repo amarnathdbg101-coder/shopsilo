@@ -102,7 +102,7 @@ func IsIPJailed(ip string) (bool, string, int64) {
 		return false, "", 0
 	}
 
-	remainingSeconds := int64(time.Until(rec.expiresAt).Seconds())
+	remainingSeconds := int64(rec.expiresAt.Sub(now).Seconds())
 	if remainingSeconds < 0 {
 		remainingSeconds = 0
 	}

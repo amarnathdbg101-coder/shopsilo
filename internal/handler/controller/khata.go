@@ -28,20 +28,13 @@ func NewKhataController(service *services.KhataService) *KhataController {
 
 // RecordCredit gives udhar / adds credit to a customer's ledger (Protected - Shop)
 func (c *KhataController) RecordCredit(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
 	var input dto.RecordCreditTransactionRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+	if !reuse.BindJSON(w, r, &input) {
 		return
 	}
 	if strings.TrimSpace(input.ClientTxID) == "" {
@@ -50,11 +43,7 @@ func (c *KhataController) RecordCredit(w http.ResponseWriter, r *http.Request) {
 
 	tx, err := c.service.RecordCredit(r.Context(), claims.UserID, input)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
-			return
-		}
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+		writeServiceError(w, err, http.StatusBadRequest)
 		return
 	}
 
@@ -63,9 +52,8 @@ func (c *KhataController) RecordCredit(w http.ResponseWriter, r *http.Request) {
 
 // RecordPayment records customer payment settlement / jama (Protected - Shop)
 func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
@@ -76,13 +64,7 @@ func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var input dto.RecordPaymentRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+	if !reuse.BindJSON(w, r, &input) {
 		return
 	}
 	if strings.TrimSpace(input.ClientTxID) == "" {
@@ -91,11 +73,7 @@ func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) 
 
 	tx, err := c.service.RecordPayment(r.Context(), claims.UserID, customerMobile, input)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
-			return
-		}
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+		writeServiceError(w, err, http.StatusBadRequest)
 		return
 	}
 
@@ -104,9 +82,8 @@ func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) 
 
 // ListCustomers returns all khata accounts with balances (Protected - Shop)
 func (c *KhataController) ListCustomers(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
@@ -117,11 +94,7 @@ func (c *KhataController) ListCustomers(w http.ResponseWriter, r *http.Request) 
 
 	customers, err := c.service.ListCustomers(r.Context(), claims.UserID, search, onlyWithBalance, limit, offset)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
-			return
-		}
-		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		writeServiceError(w, err, http.StatusInternalServerError)
 		return
 	}
 

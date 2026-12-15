@@ -6,8 +6,21 @@ import (
 )
 
 // CleanBarcode removes non-printable characters, whitespace, scanner suffixes (\r, \n, \t).
+// Fast-paths strings without control or space characters to avoid heap allocations.
 func CleanBarcode(raw string) string {
+	needsClean := false
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			needsClean = true
+			break
+		}
+	}
+	if !needsClean {
+		return raw
+	}
+
 	var sb strings.Builder
+	sb.Grow(len(raw))
 	for _, r := range raw {
 		if !unicode.IsControl(r) && !unicode.IsSpace(r) {
 			sb.WriteRune(r)
@@ -76,25 +89,41 @@ func GenerateBarcodeVariants(raw string) []string {
 		return nil
 	}
 
-	seen := make(map[string]bool)
-	var variants []string
+	seen := make(map[string]struct{}, 8)
+	variants := make([]string, 0, 8)
 
 	add := func(v string) {
-		t := strings.TrimSpace(v)
-		if t != "" && !seen[t] {
-			seen[t] = true
-			variants = append(variants, t)
+		if v != "" {
+			if _, ok := seen[v]; !ok {
+				seen[v] = struct{}{}
+				variants = append(variants, v)
+			}
 		}
 	}
 
 	// 1. Exact cleaned input
 	add(clean)
 
-	// 2. Lowercase and Uppercase
+	// 2. Numeric conversions vs alphanumeric case/separator permutations
+	if IsNumericBarcode(clean) {
+		if len(clean) == 12 {
+			// UPC-A -> EAN-13 by prepending '0'
+			add("0" + clean)
+		} else if len(clean) == 13 && strings.HasPrefix(clean, "0") {
+			// EAN-13 with leading zero -> UPC-A (12 digits)
+			add(clean[1:])
+		} else if len(clean) == 14 && strings.HasPrefix(clean, "00") {
+			// GTIN-14 with double leading zero -> UPC-A
+			add(clean[2:])
+			add(clean[1:])
+		}
+		return variants
+	}
+
+	// Alphanumeric SKUs: Lowercase, Uppercase, and Hyphen/Underscore permutations
 	add(strings.ToLower(clean))
 	add(strings.ToUpper(clean))
 
-	// 2b. Hyphen and Underscore permutations for alphanumeric SKUs (e.g. NIHAR-AMLA-200ML <-> NIHARAMLA200ML <-> NIHAR_AMLA_200ML)
 	if strings.Contains(clean, "-") || strings.Contains(clean, "_") {
 		stripped := strings.ReplaceAll(strings.ReplaceAll(clean, "-", ""), "_", "")
 		add(stripped)
@@ -110,21 +139,6 @@ func GenerateBarcodeVariants(raw string) []string {
 		add(hyphen)
 		add(strings.ToLower(hyphen))
 		add(strings.ToUpper(hyphen))
-	}
-
-	// 3. Numeric conversions: EAN-13 vs UPC-A
-	if IsNumericBarcode(clean) {
-		if len(clean) == 12 {
-			// UPC-A -> EAN-13 by prepending '0'
-			add("0" + clean)
-		} else if len(clean) == 13 && strings.HasPrefix(clean, "0") {
-			// EAN-13 with leading zero -> UPC-A (12 digits)
-			add(clean[1:])
-		} else if len(clean) == 14 && strings.HasPrefix(clean, "00") {
-			// GTIN-14 with double leading zero -> UPC-A
-			add(clean[2:])
-			add(clean[1:])
-		}
 	}
 
 	return variants

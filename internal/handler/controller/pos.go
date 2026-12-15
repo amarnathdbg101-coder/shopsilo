@@ -89,16 +89,8 @@ func (c *POSController) GetDailySummary(w http.ResponseWriter, r *http.Request) 
 	reuse.Success(w, "Daily sales summary retrieved successfully", summary)
 }
 
-// DownloadReceiptPDF serves digital receipt in PDF format (Protected - Shop)
-func (c *POSController) DownloadReceiptPDF(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	billNumber := chi.URLParam(r, "bill_number")
-	billNumber = strings.TrimSuffix(billNumber, ".pdf")
+func (c *POSController) serveReceiptPDF(w http.ResponseWriter, r *http.Request, filenamePrefix string) {
+	billNumber := strings.TrimSuffix(chi.URLParam(r, "bill_number"), ".pdf")
 	if billNumber == "" {
 		reuse.Error(w, http.StatusBadRequest, "bill number is required")
 		return
@@ -115,34 +107,22 @@ func (c *POSController) DownloadReceiptPDF(w http.ResponseWriter, r *http.Reques
 	}
 
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="receipt-%s.pdf"`, billNumber))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s-%s.pdf"`, filenamePrefix, billNumber))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(pdfBytes)
 }
 
+// DownloadReceiptPDF serves digital receipt in PDF format (Protected - Shop)
+func (c *POSController) DownloadReceiptPDF(w http.ResponseWriter, r *http.Request) {
+	if _, ok := middleware.RequireUserClaims(w, r); !ok {
+		return
+	}
+	c.serveReceiptPDF(w, r, "receipt")
+}
+
 // ViewPublicReceiptPDF allows customers to view digital receipt via WhatsApp link (Public)
 func (c *POSController) ViewPublicReceiptPDF(w http.ResponseWriter, r *http.Request) {
-	billNumber := chi.URLParam(r, "bill_number")
-	billNumber = strings.TrimSuffix(billNumber, ".pdf")
-	if billNumber == "" {
-		reuse.Error(w, http.StatusBadRequest, "bill number is required")
-		return
-	}
-
-	pdfBytes, err := c.service.GenerateReceiptPDF(r.Context(), billNumber)
-	if err != nil {
-		if errors.Is(err, repository.ErrBillNotFound) {
-			reuse.Error(w, http.StatusNotFound, "bill not found")
-			return
-		}
-		reuse.Error(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="bill-%s.pdf"`, billNumber))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(pdfBytes)
+	c.serveReceiptPDF(w, r, "bill")
 }
 
 // CancelBill cancels a POS bill, state transitions status = 'cancelled', and restocks inventory (Protected - Shop)

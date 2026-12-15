@@ -55,6 +55,9 @@ func (r *ProcurementRepo) List(ctx context.Context, shopID string) ([]*model.Pro
 		}
 		items = append(items, &it)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed while iterating procurement items: %w", err)
+	}
 	if items == nil {
 		items = []*model.ProcurementItem{}
 	}

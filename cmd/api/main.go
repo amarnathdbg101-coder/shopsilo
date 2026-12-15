@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"runtime"
+	"runtime/debug"
 	"sync"
 
 	"shopMe/internal/app"
@@ -15,10 +17,19 @@ import (
 )
 
 func main() {
+	// Tune Go runtime for 2GB RAM, 2-core VPS:
+	// Soft 1.5 GiB memory limit lets Go use RAM aggressively for speed while preventing OS OOM kills.
+	debug.SetMemoryLimit(1536 * 1024 * 1024)
+
 	logger := middleware.New()
 	defer logger.Sync()
 
-	logger.Info("Starting ShopSilo API server...", zap.String("version", "v2.0.0"), zap.String("status", "initializing"))
+	logger.Info("Starting ShopSilo API server...",
+		zap.String("version", "v2.0.0"),
+		zap.String("status", "initializing"),
+		zap.Int("cpus", runtime.NumCPU()),
+		zap.Int("gomaxprocs", runtime.GOMAXPROCS(0)),
+	)
 
 	cfg := utils.MustLoad()
 

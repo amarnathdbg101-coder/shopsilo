@@ -165,11 +165,13 @@ func IdempotencyGuard(next http.Handler) http.Handler {
 					}
 				}
 			}
-			idempotencyStore[compositeKey] = cachedResponse{
-				statusCode: rec.statusCode,
-				body:       bodyCopy,
-				headers:    rec.Header().Clone(),
-				expiresAt:  time.Now().Add(60 * time.Second),
+			if len(idempotencyStore) < 5000 {
+				idempotencyStore[compositeKey] = cachedResponse{
+					statusCode: rec.statusCode,
+					body:       bodyCopy,
+					headers:    rec.Header().Clone(),
+					expiresAt:  time.Now().Add(60 * time.Second),
+				}
 			}
 			idempotencyMu.Unlock()
 		}

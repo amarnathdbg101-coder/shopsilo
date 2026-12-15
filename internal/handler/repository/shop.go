@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -645,6 +646,7 @@ func (r *ShopRepo) FindAll(ctx context.Context, filter dto.ShopFilter) ([]*model
 		outerWhereSQL = "WHERE " + strings.Join(outerWhereClauses, " AND ")
 	}
 
+	countArgs := append([]any(nil), args...)
 	countQuery := fmt.Sprintf(`
 		WITH filtered_shops AS (
 			SELECT id, %s AS distance_km
@@ -655,16 +657,6 @@ func (r *ShopRepo) FindAll(ctx context.Context, filter dto.ShopFilter) ([]*model
 		FROM filtered_shops
 		%s
 	`, distanceExpr, innerWhereSQL, outerWhereSQL)
-
-	var totalCount int
-	if err := r.db.QueryRow(ctx, countQuery, args...).Scan(&totalCount); err != nil {
-		r.logger.Error("failed to count shops", zap.Error(err))
-		return nil, 0, err
-	}
-
-	if totalCount == 0 {
-		return []*model.Shop{}, 0, nil
-	}
 
 	orderBy := "is_open DESC, created_at DESC"
 	if hasGeo {
@@ -719,68 +711,90 @@ func (r *ShopRepo) FindAll(ctx context.Context, filter dto.ShopFilter) ([]*model
 		LIMIT $%d OFFSET $%d
 	`, distanceExpr, innerWhereSQL, outerWhereSQL, orderBy, argIdx, argIdx+1)
 
-	args = append(args, limit, offset)
+	rowArgs := append(args, limit, offset)
 
-	rows, err := r.db.Query(ctx, query, args...)
-	if err != nil {
-		r.logger.Error("failed to query shops", zap.Error(err))
-		return nil, 0, err
-	}
-	defer rows.Close()
-
+	var totalCount int
 	var shops []*model.Shop
+	g, gCtx := errgroup.WithContext(ctx)
 
-	for rows.Next() {
-		s := &model.Shop{}
-		var bannersScanned []byte
-		var distKm *float64
+	g.Go(func() error {
+		if err := r.db.QueryRow(gCtx, countQuery, countArgs...).Scan(&totalCount); err != nil {
+			r.logger.Error("failed to count shops", zap.Error(err))
+			return err
+		}
+		return nil
+	})
 
-		err := rows.Scan(
-			&s.ID,
-			&s.UserID,
-			&s.Name,
-			&s.Slug,
-			&s.Description,
-			&s.Category,
-			&s.Phone,
-			&s.Address,
-			&s.Latitude,
-			&s.Longitude,
-			&s.City,
-			&s.Pincode,
-			&s.WhatsAppNumber,
-			&s.UPIID,
-			&s.LogoURL,
-			&bannersScanned,
-			&s.Timing,
-			&s.OpeningTime,
-			&s.ClosingTime,
-			&s.WeeklyOff,
-			&s.IsOpen,
-			&s.IsActive,
-			&s.Status,
-			&s.FlaggedCount,
-			&s.SuspensionReason,
-			&s.CreationIP,
-			&s.CreationUserAgent,
-			&s.DeviceFingerprint,
-			&s.CreatedAt,
-			&s.UpdatedAt,
-			&distKm,
-		)
+	g.Go(func() error {
+		rows, err := r.db.Query(gCtx, query, rowArgs...)
 		if err != nil {
-			r.logger.Error("failed to scan shop row", zap.Error(err))
-			return nil, 0, err
+			r.logger.Error("failed to query shops", zap.Error(err))
+			return err
 		}
+		defer rows.Close()
 
-		s.DistanceKm = distKm
-		s.Banners = []string{}
-		if len(bannersScanned) > 0 {
-			_ = json.Unmarshal(bannersScanned, &s.Banners)
+		list := make([]*model.Shop, 0, limit)
+		for rows.Next() {
+			s := &model.Shop{}
+			var bannersScanned []byte
+			var distKm *float64
+
+			err := rows.Scan(
+				&s.ID,
+				&s.UserID,
+				&s.Name,
+				&s.Slug,
+				&s.Description,
+				&s.Category,
+				&s.Phone,
+				&s.Address,
+				&s.Latitude,
+				&s.Longitude,
+				&s.City,
+				&s.Pincode,
+				&s.WhatsAppNumber,
+				&s.UPIID,
+				&s.LogoURL,
+				&bannersScanned,
+				&s.Timing,
+				&s.OpeningTime,
+				&s.ClosingTime,
+				&s.WeeklyOff,
+				&s.IsOpen,
+				&s.IsActive,
+				&s.Status,
+				&s.FlaggedCount,
+				&s.SuspensionReason,
+				&s.CreationIP,
+				&s.CreationUserAgent,
+				&s.DeviceFingerprint,
+				&s.CreatedAt,
+				&s.UpdatedAt,
+				&distKm,
+			)
+			if err != nil {
+				r.logger.Error("failed to scan shop row", zap.Error(err))
+				return err
+			}
+
+			s.DistanceKm = distKm
+			s.Banners = []string{}
+			if len(bannersScanned) > 0 {
+				_ = json.Unmarshal(bannersScanned, &s.Banners)
+			}
+
+			computeShopOpenStatus(s)
+			list = append(list, s)
 		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		shops = list
+		return nil
+	})
 
-		computeShopOpenStatus(s)
-		shops = append(shops, s)
+	if err := g.Wait(); err != nil {
+		return nil, 0, err
 	}
 
 	return shops, totalCount, nil

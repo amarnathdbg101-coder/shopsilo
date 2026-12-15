@@ -175,22 +175,26 @@ func (h *WebSocketHub) Register(shopID string, conn *SafeConn) {
 	}
 }
 
-func (h *WebSocketHub) Unregister(shopID string, conn *SafeConn) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	conns := h.shopConnections[shopID]
+func unregisterConn(connsMap map[string][]*SafeConn, key string, conn *SafeConn) {
+	conns := connsMap[key]
 	for i, c := range conns {
 		if c == conn || (c != nil && conn != nil && c.Conn == conn.Conn) {
 			_ = c.Close()
-			h.shopConnections[shopID] = append(conns[:i], conns[i+1:]...)
+			copy(conns[i:], conns[i+1:])
+			conns[len(conns)-1] = nil // Clear trailing pointer so GC can reclaim closed SafeConn
+			connsMap[key] = conns[:len(conns)-1]
 			break
 		}
 	}
-
-	if len(h.shopConnections[shopID]) == 0 {
-		delete(h.shopConnections, shopID)
+	if len(connsMap[key]) == 0 {
+		delete(connsMap, key)
 	}
+}
+
+func (h *WebSocketHub) Unregister(shopID string, conn *SafeConn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	unregisterConn(h.shopConnections, shopID, conn)
 }
 
 // RegisterStorefront connects a customer browser session to a specific shop's live storefront channel
@@ -207,19 +211,7 @@ func (h *WebSocketHub) RegisterStorefront(shopSlug string, conn *SafeConn) {
 func (h *WebSocketHub) UnregisterStorefront(shopSlug string, conn *SafeConn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-
-	conns := h.storefrontConns[shopSlug]
-	for i, c := range conns {
-		if c == conn || (c != nil && conn != nil && c.Conn == conn.Conn) {
-			_ = c.Close()
-			h.storefrontConns[shopSlug] = append(conns[:i], conns[i+1:]...)
-			break
-		}
-	}
-
-	if len(h.storefrontConns[shopSlug]) == 0 {
-		delete(h.storefrontConns, shopSlug)
-	}
+	unregisterConn(h.storefrontConns, shopSlug, conn)
 }
 
 // RegisterCustomer connects an authenticated customer device to their private notification channel
@@ -236,19 +228,7 @@ func (h *WebSocketHub) RegisterCustomer(customerID string, conn *SafeConn) {
 func (h *WebSocketHub) UnregisterCustomer(customerID string, conn *SafeConn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-
-	conns := h.customerConnections[customerID]
-	for i, c := range conns {
-		if c == conn || (c != nil && conn != nil && c.Conn == conn.Conn) {
-			_ = c.Close()
-			h.customerConnections[customerID] = append(conns[:i], conns[i+1:]...)
-			break
-		}
-	}
-
-	if len(h.customerConnections[customerID]) == 0 {
-		delete(h.customerConnections, customerID)
-	}
+	unregisterConn(h.customerConnections, customerID, conn)
 }
 
 // BroadcastToShop sends real-time JSON alert to all active counter devices of that shop in 0ms!

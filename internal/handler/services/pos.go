@@ -640,7 +640,7 @@ func (s *POSService) ScanBarcode(ctx context.Context, shopOwnerUserID, sku strin
 		return nil, err
 	}
 
-	trimmedSKU := strings.TrimSpace(sku)
+	trimmedSKU := utils.CleanBarcode(sku)
 	if trimmedSKU == "" {
 		return nil, errors.New("barcode / SKU is required")
 	}

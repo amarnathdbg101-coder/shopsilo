@@ -321,73 +321,32 @@ func (c *ProductController) GetSearchSuggestions(w http.ResponseWriter, r *http.
 // List handles searching, filtering, and paginating products (Public)
 func (c *ProductController) List(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	search := query.Get("q")
-	if search == "" {
-		search = query.Get("search")
+	page, limit := parsePageLimit(query, 12, 100)
+	lat, lng, radiusKm, err := parseOptionalGeo(query)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	categoryID := query.Get("category_id")
-	if categoryID == "" {
-		categoryID = query.Get("category")
-	}
-	shopID := query.Get("shop_id")
-	sortBy := query.Get("sort_by")
 
 	minPrice, _ := strconv.ParseFloat(query.Get("min_price"), 64)
 	maxPrice, _ := strconv.ParseFloat(query.Get("max_price"), 64)
 
-	page, _ := strconv.Atoi(query.Get("page"))
-	if page < 1 {
-		page = 1
-	}
-
-	limit, _ := strconv.Atoi(query.Get("limit"))
-	if limit < 1 || limit > 100 {
-		limit = 12
-	}
-
-	radStr := query.Get("radius_km")
-	if radStr == "" {
-		radStr = query.Get("radius")
-	}
-	isAllIndia := strings.EqualFold(query.Get("all_india"), "true") ||
-		strings.EqualFold(radStr, "all") ||
-		strings.EqualFold(radStr, "all_india") ||
-		radStr == "0"
-
-	var lat, lng, radiusKm *float64
-	if !isAllIndia {
-		geo, err := reuse.ParseAndValidateGeoParams(query.Get("lat"), query.Get("lng"), radStr, 5.0, 0.5, 50.0)
-		if err != nil {
-			reuse.Error(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		if geo.HasGeo {
-			lat = geo.Lat
-			lng = geo.Lng
-			radiusKm = geo.RadiusKm
-		}
-	}
-	city := query.Get("city")
-	barcode := strings.TrimSpace(query.Get("barcode"))
-	size := strings.TrimSpace(query.Get("size"))
-	color := strings.TrimSpace(query.Get("color"))
-
 	filter := dto.ProductFilter{
-		Search:     search,
-		Barcode:    barcode,
-		CategoryID: categoryID,
-		ShopID:     shopID,
+		Search:     firstQuery(query, "q", "search"),
+		Barcode:    strings.TrimSpace(query.Get("barcode")),
+		CategoryID: firstQuery(query, "category_id", "category"),
+		ShopID:     query.Get("shop_id"),
 		MinPrice:   minPrice,
 		MaxPrice:   maxPrice,
-		SortBy:     sortBy,
+		SortBy:     query.Get("sort_by"),
 		Page:       page,
 		Limit:      limit,
 		Lat:        lat,
 		Lng:        lng,
 		RadiusKm:   radiusKm,
-		City:       city,
-		Size:       size,
-		Color:      color,
+		City:       query.Get("city"),
+		Size:       strings.TrimSpace(query.Get("size")),
+		Color:      strings.TrimSpace(query.Get("color")),
 	}
 
 	result, err := c.productService.ListProducts(r.Context(), filter)
@@ -404,53 +363,28 @@ func (c *ProductController) List(w http.ResponseWriter, r *http.Request) {
 
 // ListMyShopProducts handles retrieving all products belonging strictly to the logged-in shop keeper (Protected - Owner)
 func (c *ProductController) ListMyShopProducts(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
 	shop, err := c.shopService.GetMyShop(r.Context(), claims.UserID)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you must register a shop first")
-			return
-		}
-		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		writeServiceError(w, err, http.StatusInternalServerError)
 		return
 	}
 
 	query := r.URL.Query()
-	page, _ := strconv.Atoi(query.Get("page"))
-	if page < 1 {
-		page = 1
-	}
-	limit, _ := strconv.Atoi(query.Get("limit"))
-	if limit < 1 {
-		limit = 100
-	} else if limit > 2000 {
-		limit = 2000
-	}
+	page, limit := parsePageLimit(query, 100, 2000)
 
-	search := query.Get("q")
-	if search == "" {
-		search = query.Get("search")
-	}
-
-	barcode := strings.TrimSpace(query.Get("barcode"))
 	filter := dto.ProductFilter{
-		ShopID:  shop.ID,
-		Barcode: barcode,
-		Search:  search,
-		CategoryID: func() string {
-			if c := query.Get("category_id"); c != "" {
-				return c
-			}
-			return query.Get("category")
-		}(),
-		SortBy: query.Get("sort_by"),
-		Page:   page,
-		Limit:  limit,
+		ShopID:     shop.ID,
+		Barcode:    strings.TrimSpace(query.Get("barcode")),
+		Search:     firstQuery(query, "q", "search"),
+		CategoryID: firstQuery(query, "category_id", "category"),
+		SortBy:     query.Get("sort_by"),
+		Page:       page,
+		Limit:      limit,
 	}
 
 	result, err := c.productService.ListProducts(r.Context(), filter)
@@ -651,10 +585,57 @@ func (c *ProductController) ApplyClearanceMarkdown(w http.ResponseWriter, r *htt
 }
 
 // BulkImport handles batch importing 500+ products via CSV file or JSON array (Protected - Shop Owner)
+func (c *ProductController) writeBulkImportResult(w http.ResponseWriter, successMsg string, res *dto.BulkImportResponse, err error) {
+	if err != nil {
+		if errors.Is(err, services.ErrShopNotFound) {
+			reuse.Error(w, http.StatusNotFound, "you must register a shop first")
+			return
+		}
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	reuse.Created(w, successMsg, res)
+}
+
+func extractMultipartImportFile(r *http.Request) (io.ReadCloser, string, error) {
+	if err := r.ParseMultipartForm(100 * 1024 * 1024); err != nil { // 100MB limit for lakhs of products
+		return nil, "", errors.New("failed to parse multipart form")
+	}
+	for _, key := range []string{"file", "csv", "excel", "data", "upload", "spreadsheet"} {
+		if f, header, err := r.FormFile(key); err == nil && f != nil {
+			fileName := ""
+			if header != nil {
+				fileName = header.Filename
+			}
+			return f, fileName, nil
+		}
+	}
+	return nil, "", nil
+}
+
+func (c *ProductController) tryRawMultipartBoundary(r *http.Request, userID string, trimmed []byte, updateExisting bool) (*dto.BulkImportResponse, bool) {
+	firstLineEnd := bytes.IndexByte(trimmed, '\n')
+	if firstLineEnd <= 2 {
+		return nil, false
+	}
+	boundary := string(bytes.TrimSpace(trimmed[2:firstLineEnd]))
+	mr := multipart.NewReader(bytes.NewReader(trimmed), boundary)
+	for {
+		p, pErr := mr.NextPart()
+		if pErr != nil {
+			return nil, false
+		}
+		res, err := c.productService.BulkImportProductsFromFile(r.Context(), userID, p.FileName(), p, updateExisting)
+		_ = p.Close()
+		if err == nil && res != nil {
+			return res, true
+		}
+	}
+}
+
 func (c *ProductController) BulkImport(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
@@ -664,37 +645,17 @@ func (c *ProductController) BulkImport(w http.ResponseWriter, r *http.Request) {
 
 	contentType := r.Header.Get("Content-Type")
 
-	// 1. Handle multipart CSV file upload
+	// 1. Handle multipart CSV/Excel file upload
 	if strings.Contains(contentType, "multipart/form-data") {
-		if err := r.ParseMultipartForm(100 * 1024 * 1024); err != nil { // 100MB limit for lakhs of products
-			reuse.Error(w, http.StatusBadRequest, "failed to parse multipart form")
+		file, fileName, err := extractMultipartImportFile(r)
+		if err != nil {
+			reuse.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
-
-		var file io.ReadCloser
-		var fileName string
-		for _, key := range []string{"file", "csv", "excel", "data", "upload", "spreadsheet"} {
-			if f, header, err := r.FormFile(key); err == nil && f != nil {
-				file = f
-				if header != nil {
-					fileName = header.Filename
-				}
-				break
-			}
-		}
-
 		if file != nil {
 			defer file.Close()
 			res, err := c.productService.BulkImportProductsFromFile(r.Context(), claims.UserID, fileName, file, updateExisting)
-			if err != nil {
-				if errors.Is(err, services.ErrShopNotFound) {
-					reuse.Error(w, http.StatusNotFound, "you must register a shop first")
-					return
-				}
-				reuse.Error(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			reuse.Created(w, "Bulk product import completed successfully", res)
+			c.writeBulkImportResult(w, "Bulk product import completed successfully", res, err)
 			return
 		}
 	}
@@ -715,23 +676,9 @@ func (c *ProductController) BulkImport(w http.ResponseWriter, r *http.Request) {
 
 	// 2.5 Fallback for multipart form where Content-Type was stripped by client/interceptor
 	if bytes.HasPrefix(trimmed, []byte("--")) {
-		firstLineEnd := bytes.IndexByte(trimmed, '\n')
-		if firstLineEnd > 2 {
-			boundary := string(bytes.TrimSpace(trimmed[2:firstLineEnd]))
-			mr := multipart.NewReader(bytes.NewReader(trimmed), boundary)
-			for {
-				p, pErr := mr.NextPart()
-				if pErr != nil {
-					break
-				}
-				fileName := p.FileName()
-				res, err := c.productService.BulkImportProductsFromFile(r.Context(), claims.UserID, fileName, p, updateExisting)
-				p.Close()
-				if err == nil && res != nil {
-					reuse.Created(w, "Bulk product import completed successfully", res)
-					return
-				}
-			}
+		if res, matched := c.tryRawMultipartBoundary(r, claims.UserID, trimmed, updateExisting); matched {
+			reuse.Created(w, "Bulk product import completed successfully", res)
+			return
 		}
 	}
 
@@ -739,42 +686,23 @@ func (c *ProductController) BulkImport(w http.ResponseWriter, r *http.Request) {
 	isRawExcel := bytes.HasPrefix(trimmed, []byte("PK\x03\x04")) ||
 		strings.Contains(contentType, "spreadsheet") ||
 		strings.Contains(contentType, "vnd.openxmlformats")
-
 	if isRawExcel {
 		res, err := c.productService.BulkImportProductsFromExcel(r.Context(), claims.UserID, bytes.NewReader(bodyBytes), updateExisting)
-		if err != nil {
-			if errors.Is(err, services.ErrShopNotFound) {
-				reuse.Error(w, http.StatusNotFound, "you must register a shop first")
-				return
-			}
-			reuse.Error(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		reuse.Created(w, "Bulk product Excel import completed successfully", res)
+		c.writeBulkImportResult(w, "Bulk product Excel import completed successfully", res, err)
 		return
 	}
 
-	// Check if body is raw CSV text (Content-Type: text/csv or begins with plain CSV text)
 	isRawCSV := strings.Contains(contentType, "text/csv") ||
 		strings.Contains(contentType, "text/plain") ||
 		(trimmed[0] != '{' && trimmed[0] != '[') ||
 		bytes.HasPrefix(trimmed, []byte{0xEF, 0xBB, 0xBF})
-
 	if isRawCSV {
 		res, err := c.productService.BulkImportProductsFromCSV(r.Context(), claims.UserID, bytes.NewReader(bodyBytes), updateExisting)
-		if err != nil {
-			if errors.Is(err, services.ErrShopNotFound) {
-				reuse.Error(w, http.StatusNotFound, "you must register a shop first")
-				return
-			}
-			reuse.Error(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		reuse.Created(w, "Bulk product CSV import completed successfully", res)
+		c.writeBulkImportResult(w, "Bulk product CSV import completed successfully", res, err)
 		return
 	}
 
-	// 4. Handle Flexible JSON body (supports numbers as strings, flexible wrappers, etc.)
+	// 4. Handle Flexible JSON body
 	items, shouldUpdate, err := parseFlexibleBulkImportJSON(bodyBytes)
 	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, "invalid request: "+err.Error())
@@ -783,23 +711,13 @@ func (c *ProductController) BulkImport(w http.ResponseWriter, r *http.Request) {
 	if shouldUpdate {
 		updateExisting = true
 	}
-
 	if len(items) == 0 {
 		reuse.Error(w, http.StatusBadRequest, "no valid product rows found in request")
 		return
 	}
 
 	res, err := c.productService.BulkImportProductsFromJSON(r.Context(), claims.UserID, items, updateExisting)
-	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "you must register a shop first")
-			return
-		}
-		reuse.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	reuse.Created(w, "Bulk product import completed successfully", res)
+	c.writeBulkImportResult(w, "Bulk product import completed successfully", res, err)
 }
 
 // parseFlexibleBulkImportJSON handles parsing dynamic JSON structures and coerces types cleanly.

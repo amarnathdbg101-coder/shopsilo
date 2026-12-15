@@ -50,9 +50,9 @@ func ConnectDB(database string) (*pgxpool.Pool, error) {
 	}
 	config.ConnConfig.RuntimeParams["timezone"] = "UTC"
 
-	// Production pool tuning for low latency & concurrency (Tuned for 1GB RAM VPS)
-	config.MaxConns = 18
-	config.MinConns = 2
+	// Production pool tuning for low latency & parallel errgroup concurrency (Tuned for 2GB RAM, 2-core VPS)
+	config.MaxConns = 25
+	config.MinConns = 4
 	config.MaxConnLifetime = 1 * time.Hour
 	config.MaxConnIdleTime = 15 * time.Minute
 	config.HealthCheckPeriod = 1 * time.Minute

@@ -118,6 +118,7 @@ func (r *BatchRepo) ListNearExpiry(ctx context.Context, shopID string, daysWindo
 	}
 	defer rows.Close()
 
+	today := time.Now().Truncate(24 * time.Hour)
 	batches := make([]*model.ProductBatch, 0)
 	for rows.Next() {
 		b := &model.ProductBatch{}
@@ -130,9 +131,11 @@ func (r *BatchRepo) ListNearExpiry(ctx context.Context, shopID string, daysWindo
 		if err != nil {
 			return nil, err
 		}
-		today := time.Now().Truncate(24 * time.Hour)
 		b.DaysToExpiry = int(b.ExpiryDate.Truncate(24*time.Hour).Sub(today).Hours() / 24)
 		batches = append(batches, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return batches, nil
 }
@@ -160,7 +163,7 @@ func (r *BatchRepo) RunAutoMarkdownEngine(ctx context.Context, shopID string, da
 		FROM product_batches b
 		JOIN products p ON p.id = b.product_id
 		WHERE b.shop_id = $1 AND b.quantity > 0 AND b.status != 'SOLD_OUT'
-		FOR UPDATE;
+		FOR UPDATE OF b;
 	`
 	rows, err := tx.Query(ctx, query, shopID)
 	if err != nil {
@@ -184,10 +187,15 @@ func (r *BatchRepo) RunAutoMarkdownEngine(ctx context.Context, shopID string, da
 		}
 		candidates = append(candidates, b)
 	}
+	if err := rows.Err(); err != nil {
+		return 0, 0, 0, 0, nil, err
+	}
 	rows.Close()
 
 	scanned = len(candidates)
-	updated = make([]*model.ProductBatch, 0)
+	updated = make([]*model.ProductBatch, 0, len(candidates))
+	batch := &pgx.Batch{}
+	queued := 0
 
 	for _, b := range candidates {
 		exp := b.ExpiryDate.Truncate(24 * time.Hour)
@@ -196,14 +204,8 @@ func (r *BatchRepo) RunAutoMarkdownEngine(ctx context.Context, shopID string, da
 		if exp.Before(now) {
 			expiredCount++
 			b.Status = model.BatchStatusExpired
-			_, err = tx.Exec(ctx, `
-				UPDATE product_batches
-				SET status = 'EXPIRED', updated_at = NOW()
-				WHERE id = $1;
-			`, b.ID)
-			if err != nil {
-				return 0, 0, 0, 0, nil, err
-			}
+			batch.Queue(`UPDATE product_batches SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1`, b.ID)
+			queued++
 			updated = append(updated, b)
 			continue
 		}
@@ -229,23 +231,34 @@ func (r *BatchRepo) RunAutoMarkdownEngine(ctx context.Context, shopID string, da
 				b.IsMarkdownApplied = true
 				b.Status = model.BatchStatusNearExpiry
 
-				_, err = tx.Exec(ctx, `
+				batch.Queue(`
 					UPDATE product_batches
 					SET current_selling_price = $1,
 					    markdown_percent = $2,
 					    is_markdown_applied = true,
 					    status = 'NEAR_EXPIRY',
 					    updated_at = NOW()
-					WHERE id = $3;
+					WHERE id = $3
 				`, discountedPrice, discountPercent, b.ID)
-				if err != nil {
-					return 0, 0, 0, 0, nil, err
-				}
+				queued++
 
 				markdownsApplied++
 				capitalProtected += float64(b.Quantity) * b.CostPrice
 				updated = append(updated, b)
 			}
+		}
+	}
+
+	if queued > 0 {
+		br := tx.SendBatch(ctx, batch)
+		for i := 0; i < queued; i++ {
+			if _, execErr := br.Exec(); execErr != nil {
+				_ = br.Close()
+				return 0, 0, 0, 0, nil, execErr
+			}
+		}
+		if closeErr := br.Close(); closeErr != nil {
+			return 0, 0, 0, 0, nil, closeErr
 		}
 	}
 

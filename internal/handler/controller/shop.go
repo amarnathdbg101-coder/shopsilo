@@ -147,50 +147,39 @@ func (c *ShopController) UpdateMyShop(w http.ResponseWriter, r *http.Request) {
 }
 
 // ToggleStatus handles toggling shop open/close status (Protected - Owner)
+func (c *ShopController) resolveTargetIsOpen(r *http.Request, userID string) (bool, error) {
+	if r.Body != nil {
+		var input struct {
+			IsOpen *bool `json:"is_open"`
+		}
+		if bodyBytes, err := io.ReadAll(r.Body); err == nil && len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, &input); err == nil && input.IsOpen != nil {
+				return *input.IsOpen, nil
+			}
+		}
+	}
+	currentShop, err := c.service.GetMyShop(r.Context(), userID)
+	if err != nil {
+		return false, err
+	}
+	return !currentShop.IsOpen, nil
+}
+
 func (c *ShopController) ToggleStatus(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
-	var input struct {
-		IsOpen *bool `json:"is_open"`
-	}
-	targetIsOpen := false
-	hasExplicitInput := false
-
-	if r.Body != nil {
-		bodyBytes, err := io.ReadAll(r.Body)
-		if err == nil && len(bodyBytes) > 0 {
-			if err := json.Unmarshal(bodyBytes, &input); err == nil && input.IsOpen != nil {
-				targetIsOpen = *input.IsOpen
-				hasExplicitInput = true
-			}
-		}
-	}
-
-	if !hasExplicitInput {
-		// Auto-toggle: retrieve current shop and invert is_open
-		currentShop, err := c.service.GetMyShop(r.Context(), claims.UserID)
-		if err != nil {
-			if errors.Is(err, services.ErrShopNotFound) {
-				reuse.Error(w, http.StatusNotFound, "shop not found")
-				return
-			}
-			reuse.Error(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		targetIsOpen = !currentShop.IsOpen
+	targetIsOpen, err := c.resolveTargetIsOpen(r, claims.UserID)
+	if err != nil {
+		writeServiceError(w, err, http.StatusInternalServerError)
+		return
 	}
 
 	updatedShop, err := c.service.ToggleShopStatus(r.Context(), claims.UserID, targetIsOpen)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "shop not found")
-			return
-		}
-		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		writeServiceError(w, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -204,19 +193,14 @@ func (c *ShopController) ToggleStatus(w http.ResponseWriter, r *http.Request) {
 
 // DeleteMyShop handles closing/deleting shop and reverting role (Protected - Owner)
 func (c *ShopController) DeleteMyShop(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
 	newToken, err := c.service.DeleteMyShop(r.Context(), claims.UserID, claims.Email)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "shop not found")
-			return
-		}
-		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		writeServiceError(w, err, http.StatusInternalServerError)
 		return
 	}
 
@@ -227,9 +211,8 @@ func (c *ShopController) DeleteMyShop(w http.ResponseWriter, r *http.Request) {
 
 // RestoreMyShop handles 30-day quarantine vault shop restoration (Protected - Owner)
 func (c *ShopController) RestoreMyShop(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
@@ -251,52 +234,18 @@ func (c *ShopController) RestoreMyShop(w http.ResponseWriter, r *http.Request) {
 // List handles searching, filtering by geo location / city / pincode, and paginating shops (Public)
 func (c *ShopController) List(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	search := query.Get("q")
-	if search == "" {
-		search = query.Get("search")
-	}
-	category := query.Get("category")
-	city := query.Get("city")
-	pincode := query.Get("pincode")
-
-	radStr := query.Get("radius_km")
-	if radStr == "" {
-		radStr = query.Get("radius")
-	}
-	isAllIndia := strings.EqualFold(query.Get("all_india"), "true") ||
-		strings.EqualFold(radStr, "all") ||
-		strings.EqualFold(radStr, "all_india") ||
-		radStr == "0"
-
-	var lat, lng, radius *float64
-	if !isAllIndia {
-		geo, err := reuse.ParseAndValidateGeoParams(query.Get("lat"), query.Get("lng"), radStr, 5.0, 0.5, 50.0)
-		if err != nil {
-			reuse.Error(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		if geo.HasGeo {
-			lat = geo.Lat
-			lng = geo.Lng
-			radius = geo.RadiusKm
-		}
-	}
-
-	page, _ := strconv.Atoi(query.Get("page"))
-	if page < 1 {
-		page = 1
-	}
-
-	limit, _ := strconv.Atoi(query.Get("limit"))
-	if limit < 1 || limit > 100 {
-		limit = 10
+	page, limit := parsePageLimit(query, 10, 100)
+	lat, lng, radius, err := parseOptionalGeo(query)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	filter := dto.ShopFilter{
-		Search:   search,
-		Category: category,
-		City:     city,
-		Pincode:  pincode,
+		Search:   firstQuery(query, "q", "search"),
+		Category: query.Get("category"),
+		City:     query.Get("city"),
+		Pincode:  query.Get("pincode"),
 		Lat:      lat,
 		Lng:      lng,
 		RadiusKm: radius,

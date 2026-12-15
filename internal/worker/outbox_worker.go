@@ -91,6 +91,7 @@ func processOutboxEvents(ctx context.Context, db *pgxpool.Pool, wsHub *services.
 			events = append(events, &e)
 		}
 	}
+	rows.Close()
 
 	if len(events) == 0 {
 		return
@@ -98,11 +99,13 @@ func processOutboxEvents(ctx context.Context, db *pgxpool.Pool, wsHub *services.
 
 	processedIDs := make([]string, 0, len(events))
 	for _, e := range events {
-		var parsedPayload interface{}
-		_ = json.Unmarshal(e.Payload, &parsedPayload)
+		var payload any = json.RawMessage(`{}`)
+		if len(e.Payload) > 0 && json.Valid(e.Payload) {
+			payload = json.RawMessage(e.Payload)
+		}
 
-		// Broadcast real-time WebSocket alert to shopkeeper counter in 0ms!
-		wsHub.BroadcastToShop(e.ShopID, e.EventType, parsedPayload)
+		// Broadcast real-time WebSocket alert to shopkeeper counter in 0ms without re-marshaling!
+		wsHub.BroadcastToShop(e.ShopID, e.EventType, payload)
 		processedIDs = append(processedIDs, e.ID)
 	}
 

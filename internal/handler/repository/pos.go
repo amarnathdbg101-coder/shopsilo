@@ -124,25 +124,24 @@ func (r *POSRepo) CreateSaleWithTx(ctx context.Context, tx pgx.Tx, bill *model.P
 			customerUserID = &uid
 			bill.CustomerUserID = &uid
 
-			// Redeem loyalty points if requested
+			// Redeem and/or award loyalty points in a single atomic DB round-trip
 			if pointsToRedeem > 0 {
 				if pointsToRedeem > currentPoints {
 					actualPointsRedeemed = currentPoints
 				} else {
 					actualPointsRedeemed = pointsToRedeem
 				}
-				if actualPointsRedeemed > 0 {
-					if _, err := tx.Exec(ctx, `UPDATE users SET loyalty_points = loyalty_points - $1 WHERE id = $2 AND loyalty_points >= $1`, actualPointsRedeemed, uid); err != nil {
-						return nil, 0, 0, fmt.Errorf("failed to redeem loyalty points: %w", err)
-					}
-				}
 			}
 
 			// 1 point awarded per Rs 20 spent
 			pointsAwarded = int(bill.TotalAmount / 20)
-			if pointsAwarded > 0 {
-				if _, err := tx.Exec(ctx, `UPDATE users SET loyalty_points = loyalty_points + $1 WHERE id = $2`, pointsAwarded, uid); err != nil {
-					return nil, 0, 0, fmt.Errorf("failed to award loyalty points: %w", err)
+			if actualPointsRedeemed > 0 || pointsAwarded > 0 {
+				if _, err := tx.Exec(
+					ctx,
+					`UPDATE users SET loyalty_points = loyalty_points - $1 + $2 WHERE id = $3 AND loyalty_points >= $1`,
+					actualPointsRedeemed, pointsAwarded, uid,
+				); err != nil {
+					return nil, 0, 0, fmt.Errorf("failed to update loyalty points: %w", err)
 				}
 			}
 		}
@@ -309,9 +308,15 @@ func deductBatchesFEFOWithTx(ctx context.Context, tx pgx.Tx, shopID, productID s
 	var lots []batchLot
 	for rows.Next() {
 		var l batchLot
-		if scanErr := rows.Scan(&l.id, &l.qty); scanErr == nil {
-			lots = append(lots, l)
+		if err := rows.Scan(&l.id, &l.qty); err != nil {
+			rows.Close()
+			return err
 		}
+		lots = append(lots, l)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
 	}
 	rows.Close()
 
@@ -320,6 +325,8 @@ func deductBatchesFEFOWithTx(ctx context.Context, tx pgx.Tx, shopID, productID s
 	}
 
 	remaining := qtyNeeded
+	batch := &pgx.Batch{}
+	queued := 0
 	for _, l := range lots {
 		if remaining <= 0 {
 			break
@@ -329,22 +336,26 @@ func deductBatchesFEFOWithTx(ctx context.Context, tx pgx.Tx, shopID, productID s
 			take = remaining
 		}
 		newQty := l.qty - take
-		newStatus := ""
 		if newQty == 0 {
-			newStatus = "SOLD_OUT"
-		}
-		if newStatus != "" {
-			if _, err := tx.Exec(ctx, `UPDATE product_batches SET quantity = $1, status = $2, updated_at = NOW() WHERE id = $3`, newQty, newStatus, l.id); err != nil {
-				return err
-			}
+			batch.Queue(`UPDATE product_batches SET quantity = $1, status = 'SOLD_OUT', updated_at = NOW() WHERE id = $2`, newQty, l.id)
 		} else {
-			if _, err := tx.Exec(ctx, `UPDATE product_batches SET quantity = $1, updated_at = NOW() WHERE id = $2`, newQty, l.id); err != nil {
-				return err
-			}
+			batch.Queue(`UPDATE product_batches SET quantity = $1, updated_at = NOW() WHERE id = $2`, newQty, l.id)
 		}
+		queued++
 		remaining -= take
 	}
-	return nil
+	if queued == 0 {
+		return nil
+	}
+
+	br := tx.SendBatch(ctx, batch)
+	for i := 0; i < queued; i++ {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return err
+		}
+	}
+	return br.Close()
 }
 
 func (r *POSRepo) GetDailySummary(ctx context.Context, shopID string, date time.Time) (*model.DailySalesSummary, error) {

@@ -59,13 +59,16 @@ func SetCachedPDF(key string, data []byte, ttl time.Duration) {
 	defer pdfCacheMu.Unlock()
 
 	// Sweep expired entries when cache exceeds 500 items to avoid unbounded memory growth
-	if len(pdfCache) > 500 {
+	if len(pdfCache) >= 500 {
 		now := time.Now()
 		for k, v := range pdfCache {
 			if now.After(v.expiresAt) {
 				delete(pdfCache, k)
 			}
 		}
+	}
+	if len(pdfCache) >= 500 {
+		return
 	}
 
 	pdfCache[key] = cachedPDFItem{
@@ -76,18 +79,24 @@ func SetCachedPDF(key string, data []byte, ttl time.Duration) {
 
 // RenderPDFWithConcurrencyLimit executes a single PDF generator function within a bounded concurrency semaphore pool of 5 workers.
 func RenderPDFWithConcurrencyLimit(ctx context.Context, renderFunc func() ([]byte, error)) ([]byte, error) {
-	if ctx != nil && ctx.Err() != nil {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
 
 	select {
 	case pdfSemaphore <- struct{}{}:
 		defer func() { <-pdfSemaphore }()
-		if ctx != nil && ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return renderFunc()
-	case <-time.After(15 * time.Second):
+	case <-timer.C:
 		return nil, fmt.Errorf("pdf generator service busy, please try again in a moment")
 	case <-ctx.Done():
 		return nil, ctx.Err()

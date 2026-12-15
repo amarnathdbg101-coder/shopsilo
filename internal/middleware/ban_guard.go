@@ -91,6 +91,17 @@ func ExtractClientIP(r *http.Request) string {
 	return ExtractIP(r)
 }
 
+var (
+	errNetworkBannedBody = []byte(`{"success":false,"error":"Access denied: This network has been suspended due to community safety violations."}`)
+	errDeviceBannedBody  = []byte(`{"success":false,"error":"Access denied: This device has been suspended due to community safety violations."}`)
+)
+
+func writeForbidden(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write(body)
+}
+
 // BanGuard checks whether the connecting client IP or Device Fingerprint is in the banned_entities table.
 func BanGuard(modRepo *repository.ModerationRepo) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -107,9 +118,7 @@ func BanGuard(modRepo *repository.ModerationRepo) func(http.Handler) http.Handle
 			if clientIP != "" && clientIP != "127.0.0.1" && clientIP != "::1" {
 				banned, err := checkBannedCached(r.Context(), modRepo, model.EntityTypeIP, clientIP)
 				if err == nil && banned {
-					w.Header().Set("Content-Type", "application/json; charset=utf-8")
-					w.WriteHeader(http.StatusForbidden)
-					_, _ = w.Write([]byte(`{"success":false,"error":"Access denied: This network has been suspended due to community safety violations."}`))
+					writeForbidden(w, errNetworkBannedBody)
 					return
 				}
 			}
@@ -118,9 +127,7 @@ func BanGuard(modRepo *repository.ModerationRepo) func(http.Handler) http.Handle
 			if deviceFP != "" {
 				banned, err := checkBannedCached(r.Context(), modRepo, model.EntityTypeDeviceID, deviceFP)
 				if err == nil && banned {
-					w.Header().Set("Content-Type", "application/json; charset=utf-8")
-					w.WriteHeader(http.StatusForbidden)
-					_, _ = w.Write([]byte(`{"success":false,"error":"Access denied: This device has been suspended due to community safety violations."}`))
+					writeForbidden(w, errDeviceBannedBody)
 					return
 				}
 			}
