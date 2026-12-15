@@ -82,6 +82,16 @@ func NormalizeWholesaleUnit(raw string) string {
 		return "Pouch"
 	case "dozen", "darjan", "दर्जन":
 		return "Dozen"
+	case "meter", "mtr", "mtrs", "metre", "मीटर":
+		return "Meter"
+	case "pair", "pairs", "jodi", "जोड़ी":
+		return "Pair"
+	case "set", "sets", "सेट":
+		return "Set"
+	case "roll", "rolls", "रोल":
+		return "Roll"
+	case "service", "services", "सर्विस":
+		return "Service"
 	default:
 		return strings.ToUpper(u[:1]) + u[1:]
 	}

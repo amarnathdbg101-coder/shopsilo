@@ -60,16 +60,8 @@ func (s *AIService) ParseVoiceEntry(
 		}
 	}
 
-	// 2. Layer 0: Deterministic Go Parser for clean text transcripts (₹0 LLM cost)
-	if audioB64 == "" && transcript != "" {
-		if detResp, ok := TryDeterministicVoiceParse(module, transcript); ok {
-			s.enrichVoiceResponseFromDB(ctx, db, shopID, detResp)
-			if raw, err := json.Marshal(detResp); err == nil {
-				setAICache(cacheKey, string(raw), 5*time.Minute)
-			}
-			return detResp, nil
-		}
-	}
+	// 2. Always route through Gemini AI for maximum flexibility & Hinglish accuracy
+	// (Deterministic local parser removed per requirement; SHA-256 cache prevents duplicate API calls).
 
 	// 3. Fetch Zero-PII anonymized display names from PostgreSQL (never send phones/balances/GSTIN)
 	prodNames, partyNames := s.fetchAnonymizedVoiceContext(ctx, db, shopID, module)
@@ -245,7 +237,7 @@ func (s *AIService) fetchAnonymizedVoiceContext(
 			defer wg.Done()
 			query := `SELECT name FROM wholesalers WHERE shop_id = $1 ORDER BY updated_at DESC LIMIT 40`
 			if module == "khata" {
-				query = `SELECT name FROM khata_customers WHERE shop_id = $1 ORDER BY updated_at DESC LIMIT 60`
+				query = `SELECT customer_name FROM customer_khata WHERE shop_id = $1 ORDER BY updated_at DESC LIMIT 60`
 			}
 			rows, err := db.Query(ctx, query, shopID)
 			if err != nil {
@@ -279,20 +271,20 @@ func (s *AIService) enrichVoiceResponseFromDB(
 
 	// 1. Enrich Party Name (Wholesaler for Mandi, Customer for Khata)
 	if resp.PartyName != "" && (resp.Module == "mandi" || resp.Module == "khata") {
-		table := "wholesalers"
-		phoneCol := "phone"
-		if resp.Module == "khata" {
-			table = "khata_customers"
-			phoneCol = "customer_phone"
-		}
 		var matchedID, matchedName, matchedPhone string
 		var sim float64
-		q := fmt.Sprintf(
-			`SELECT id::text, name, COALESCE(%s, ''), similarity(LOWER(name), LOWER($2)) AS sim
-			 FROM %s WHERE shop_id = $1
-			 ORDER BY sim DESC LIMIT 1`,
-			phoneCol, table,
-		)
+		var q string
+		if resp.Module == "khata" {
+			q = `SELECT id::text, customer_name, COALESCE(NULLIF(customer_mobile, ''), COALESCE(customer_phone, '')),
+			            similarity(LOWER(customer_name), LOWER($2)) AS sim
+			     FROM customer_khata WHERE shop_id = $1
+			     ORDER BY sim DESC LIMIT 1`
+		} else {
+			q = `SELECT id::text, name, COALESCE(phone, ''),
+			            similarity(LOWER(name), LOWER($2)) AS sim
+			     FROM wholesalers WHERE shop_id = $1
+			     ORDER BY sim DESC LIMIT 1`
+		}
 		if err := db.QueryRow(ctx, q, shopID, resp.PartyName).Scan(&matchedID, &matchedName, &matchedPhone, &sim); err == nil {
 			if sim >= 0.50 {
 				resp.MatchedPartyID = matchedID
@@ -387,9 +379,19 @@ func buildVoiceEntryPrompt(
 	transcriptFallback string,
 ) string {
 	var sb strings.Builder
-	sb.WriteString("You are an expert Indian retail & mandi voice data-entry assistant.\n")
+	sb.WriteString("You are an expert Indian retail, wholesale, boutique, cosmetics & service voice data-entry AI.\n")
 	sb.WriteString(fmt.Sprintf("Target Module: %s\n", strings.ToUpper(module)))
-	sb.WriteString(fmt.Sprintf("Spoken Language: %s (understand Indian accents, Hinglish numbers like dedh=1.5, dhai=2.5, paone do=1.75, ek darjan=12, sau=100, hazar=1000).\n", lang))
+	sb.WriteString(fmt.Sprintf("Spoken Language: %s (understand Indian accents, Hinglish numbers like dedh=1.5, dhai=2.5, paone do=1.75, ek darjan=12, sau=100, hazar=1000).\n\n", lang))
+	sb.WriteString("CRITICAL EXTRACTION RULES (Follow strictly for 100%% accuracy across ALL shop types):\n")
+	sb.WriteString("1. MEASUREMENTS/SIZES vs QUANTITY: Never confuse product size/measurement with quantity!\n")
+	sb.WriteString("   - '75 cm inner' / '75 सेंटीमीटर इनर' -> name: 'Inner', spec: '75 cm', qty: 1, unit: 'Pcs'\n")
+	sb.WriteString("   - '32 size jeans 5 piece' -> name: 'Jeans', spec: '32 Size', qty: 5, unit: 'Pcs'\n")
+	sb.WriteString("   - 'Kurti XL Red 10 piece 350' -> name: 'Kurti', spec: 'XL • Red', qty: 10, unit: 'Pcs', rate: 350\n")
+	sb.WriteString("   - '12 piece ka aaina' / '12 पीस का मेहंदी' -> name: 'Aaina' / 'Mehandi', qty: 12, unit: 'Pcs'\n")
+	sb.WriteString("   - '500 ml shampoo 2 bottle' -> name: 'Shampoo', spec: '500 ml', qty: 2, unit: 'Bottle'\n")
+	sb.WriteString("   - '75 meter kapda' -> name: 'Kapda', qty: 75, unit: 'Meter'\n")
+	sb.WriteString("2. FLEXIBLE ATTRIBUTES -> Put Brand, Color, Shade, Size, Pack, Flavor, Material, or Service details in 'spec'.\n")
+	sb.WriteString("3. KHATA: If user says 'jama', 'paid', 'vasool', 'received' -> transaction_type: 'PAYMENT'. Otherwise -> 'CREDIT'. Extract total_amount and party_name/party_phone.\n\n")
 	sb.WriteString("Extract ALL spoken items accurately into strict JSON matching this exact schema:\n")
 	sb.WriteString(`{
   "transcript": "clean verbatim transcript of what was spoken",
@@ -399,13 +401,13 @@ func buildVoiceEntryPrompt(
   "total_amount": 0,
   "items": [
     {
-      "name": "clean product name without qty/unit/size/color",
-      "spec": "size, color, brand, shade or pack variant e.g. 'XL • Red' or '500ml' if spoken, else empty",
+      "name": "clean product/service name without qty/unit/size/color",
+      "spec": "size, color, brand, shade, pack or variant e.g. '75 cm', 'XL • Red', 'Lakme 02' if spoken, else empty",
       "qty": 1,
-      "unit": "Pcs | Kg | g | L | ml | Pkt | Bags | Tins | Box | Bottle | Dozen",
+      "unit": "Pcs | Kg | g | L | ml | Pkt | Bags | Tins | Box | Bottle | Dozen | Meter | Pair | Set | Roll | Service",
       "rate": 0,
       "total": 0,
-      "category": "guessed retail category e.g. Grocery, Apparel, Cosmetics, Dairy, Electronics",
+      "category": "guessed retail category e.g. Grocery, Apparel, Cosmetics, Dairy, Hardware, Services",
       "confidence": "high | medium | low"
     }
   ]
