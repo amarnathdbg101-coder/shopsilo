@@ -860,12 +860,13 @@ func (r *POSRepo) GetRolling10DayCloseReport(ctx context.Context, shopID string)
 	return report, nil
 }
 
-// GetMonthlyGSTReport aggregates monthly POS counter sales and calculates GST breakdowns.
+// GetMonthlyGSTReport aggregates monthly POS counter sales and calculates slab-wise GST breakdowns.
 func (r *POSRepo) GetMonthlyGSTReport(ctx context.Context, shopID string, year, month int, taxRate float64) (*dto.MonthlyGSTReport, error) {
 	query := `
 		SELECT 
 			COUNT(*) AS total_bills,
-			COALESCE(SUM(total_amount), 0) AS total_gross_sales
+			COALESCE(SUM(total_amount), 0) AS total_gross_sales,
+			COALESCE(SUM(tax_amount), 0) AS total_bill_tax
 		FROM pos_bills
 		WHERE shop_id = $1
 		  AND COALESCE(status, 'completed') != 'cancelled'
@@ -873,32 +874,86 @@ func (r *POSRepo) GetMonthlyGSTReport(ctx context.Context, shopID string, year, 
 		  AND EXTRACT(MONTH FROM created_at) = $3
 	`
 	var totalBills int
-	var totalGross float64
-	err := r.db.QueryRow(ctx, query, shopID, year, month).Scan(&totalBills, &totalGross)
+	var totalGross, totalBillTax float64
+	err := r.db.QueryRow(ctx, query, shopID, year, month).Scan(&totalBills, &totalGross, &totalBillTax)
 	if err != nil {
 		r.logger.Error("failed to query monthly gst report", zap.Error(err), zap.String("shop_id", shopID))
 		return nil, err
 	}
 
-	if taxRate <= 0 {
-		taxRate = 18.0
+	slabQuery := `
+		SELECT
+			ROUND(COALESCE(bi.gst_rate, 0), 2)::float8 AS rate_pct,
+			COALESCE(SUM(bi.total_price), 0)::float8 AS slab_gross,
+			COALESCE(SUM(bi.tax_amount), 0)::float8 AS slab_tax
+		FROM pos_bill_items bi
+		INNER JOIN pos_bills b ON b.id = bi.bill_id
+		WHERE b.shop_id = $1
+		  AND COALESCE(b.status, 'completed') != 'cancelled'
+		  AND EXTRACT(YEAR FROM b.created_at) = $2
+		  AND EXTRACT(MONTH FROM b.created_at) = $3
+		GROUP BY ROUND(COALESCE(bi.gst_rate, 0), 2)
+		ORDER BY rate_pct ASC
+	`
+	rows, err := r.db.Query(ctx, slabQuery, shopID, year, month)
+	var slabs []dto.TaxSlabSummary
+	var sumTaxable, sumCGST, sumSGST, sumTax float64
+
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var ratePct, slabGross, slabTax float64
+			if scanErr := rows.Scan(&ratePct, &slabGross, &slabTax); scanErr != nil {
+				continue
+			}
+			slabTax = math.Round(slabTax*100) / 100
+			slabGross = math.Round(slabGross*100) / 100
+			slabTaxable := math.Round((slabGross-slabTax)*100) / 100
+			if slabTaxable < 0 {
+				slabTaxable = 0
+			}
+			sCGST := math.Round((slabTax/2.0)*100) / 100
+			sSGST := math.Round((slabTax-sCGST)*100) / 100
+
+			slabs = append(slabs, dto.TaxSlabSummary{
+				TaxRatePct:    ratePct,
+				TaxableAmount: slabTaxable,
+				CGSTAmount:    sCGST,
+				SGSTAmount:    sSGST,
+				TotalTax:      slabTax,
+				TotalGross:    slabGross,
+			})
+			sumTaxable += slabTaxable
+			sumCGST += sCGST
+			sumSGST += sSGST
+			sumTax += slabTax
+		}
 	}
 
-	// Taxable = Gross / (1 + Rate/100)
-	taxable := math.Round((totalGross/(1.0+(taxRate/100.0)))*100) / 100
-	totalTax := math.Round((totalGross-taxable)*100) / 100
-	cgst := math.Round((totalTax/2.0)*100) / 100
-	sgst := math.Round((totalTax-cgst)*100) / 100
-
-	slabs := []dto.TaxSlabSummary{
-		{
-			TaxRatePct:    taxRate,
-			TaxableAmount: taxable,
-			CGSTAmount:    cgst,
-			SGSTAmount:    sgst,
-			TotalTax:      totalTax,
-			TotalGross:    totalGross,
-		},
+	// Legacy fallback only when no item-level tax records exist yet
+	if len(slabs) == 0 || (totalBillTax == 0 && sumTax == 0 && totalGross > 0 && taxRate > 0) {
+		if taxRate <= 0 {
+			taxRate = 18.0
+		}
+		sumTaxable = math.Round((totalGross/(1.0+(taxRate/100.0)))*100) / 100
+		sumTax = math.Round((totalGross-sumTaxable)*100) / 100
+		sumCGST = math.Round((sumTax/2.0)*100) / 100
+		sumSGST = math.Round((sumTax-sumCGST)*100) / 100
+		slabs = []dto.TaxSlabSummary{
+			{
+				TaxRatePct:    taxRate,
+				TaxableAmount: sumTaxable,
+				CGSTAmount:    sumCGST,
+				SGSTAmount:    sumSGST,
+				TotalTax:      sumTax,
+				TotalGross:    totalGross,
+			},
+		}
+	} else {
+		sumTaxable = math.Round(sumTaxable*100) / 100
+		sumCGST = math.Round(sumCGST*100) / 100
+		sumSGST = math.Round(sumSGST*100) / 100
+		sumTax = math.Round(sumTax*100) / 100
 	}
 
 	monthName := time.Month(month).String()
@@ -910,10 +965,10 @@ func (r *POSRepo) GetMonthlyGSTReport(ctx context.Context, shopID string, year, 
 		MonthName:       monthName,
 		TotalBills:      totalBills,
 		TotalGrossSales: totalGross,
-		TotalTaxable:    taxable,
-		TotalCGST:       cgst,
-		TotalSGST:       sgst,
-		TotalTax:        totalTax,
+		TotalTaxable:    sumTaxable,
+		TotalCGST:       sumCGST,
+		TotalSGST:       sumSGST,
+		TotalTax:        sumTax,
 		Slabs:           slabs,
 		GeneratedAt:     time.Now().Format(time.RFC3339),
 	}, nil

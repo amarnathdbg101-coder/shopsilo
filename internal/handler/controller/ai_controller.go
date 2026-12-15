@@ -9,6 +9,7 @@ import (
 
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/services"
+	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
 )
 
@@ -75,4 +76,48 @@ func (c *AIController) ScanMandiItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reuse.Success(w, "Mandi sourcing items extracted successfully", resp)
+}
+
+// ParseVoiceEntry processes compressed Hinglish/English voice audio (or fallback transcript)
+// into PostgreSQL-enriched draft entries for Mandi, Inventory, Khata, or Billing.
+func (c *AIController) ParseVoiceEntry(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req dto.VoiceEntryRequest
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if err := r.ParseMultipartForm(25 * 1024 * 1024); err == nil {
+			req.Module = r.FormValue("module")
+			req.Transcript = r.FormValue("transcript")
+			req.Language = r.FormValue("language")
+			req.ExplicitAPIKey = r.FormValue("explicit_api_key")
+			if file, header, fileErr := r.FormFile("audio"); fileErr == nil {
+				defer file.Close()
+				audioBytes, _ := io.ReadAll(file)
+				req.AudioBase64 = base64.StdEncoding.EncodeToString(audioBytes)
+				req.MimeType = header.Header.Get("Content-Type")
+			}
+		}
+	} else {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			reuse.Error(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+
+	if strings.TrimSpace(req.AudioBase64) == "" && strings.TrimSpace(req.Transcript) == "" {
+		reuse.Error(w, http.StatusBadRequest, "audio or transcript is required")
+		return
+	}
+
+	resp, err := c.aiService.ParseVoiceEntry(r.Context(), claims.UserID, req)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	reuse.Success(w, "Voice entry parsed successfully", resp)
 }

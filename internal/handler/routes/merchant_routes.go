@@ -188,6 +188,7 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 		// Product Vision & Studio Ingestion (Add Product)
 		r.Post("/ai/scan-product", aic.ScanProduct)
 		r.Post("/ai/mandi-scan", aic.ScanMandiItem)
+		r.Post("/ai/voice-entry", aic.ParseVoiceEntry)
 
 		// Merchant Udhar Ledger
 		r.Get("/khata/summary", khatac.GetSummary)

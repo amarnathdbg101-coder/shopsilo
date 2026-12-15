@@ -146,10 +146,11 @@ type geminiSystemInstruction struct {
 }
 
 type geminiGenerationConfig struct {
-	Temperature      float64 `json:"temperature"`
-	MaxOutputTokens  int     `json:"maxOutputTokens,omitempty"`
-	TopP             float64 `json:"topP,omitempty"`
-	ResponseMimeType string  `json:"response_mime_type,omitempty"`
+	Temperature      float64        `json:"temperature"`
+	MaxOutputTokens  int            `json:"maxOutputTokens,omitempty"`
+	TopP             float64        `json:"topP,omitempty"`
+	ResponseMimeType string         `json:"response_mime_type,omitempty"`
+	ResponseSchema   map[string]any `json:"response_schema,omitempty"`
 }
 
 type geminiPayload struct {

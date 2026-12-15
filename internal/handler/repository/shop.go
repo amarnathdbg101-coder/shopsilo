@@ -54,6 +54,11 @@ func NewShopRepo(db *pgxpool.Pool, logger *zap.Logger) *ShopRepo {
 	}
 }
 
+// DB exposes the underlying pgxpool.Pool for read-only enrichment queries.
+func (r *ShopRepo) DB() *pgxpool.Pool {
+	return r.db
+}
+
 // InvalidateShopCache flushes the in-memory shop profile cache when shop details are modified.
 func (r *ShopRepo) InvalidateShopCache() {
 	r.shopMu.Lock()
