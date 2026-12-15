@@ -162,6 +162,8 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 		// Root aliases for AI vision scanners (backward-compatible with /ai/* clients)
 		r.With(middleware.RequireRole("merchant", "shop_owner", "staff", "admin")).Post("/ai/scan-product", aic.ScanProduct)
 		r.With(middleware.RequireRole("merchant", "shop_owner", "staff", "admin")).Post("/ai/mandi-scan", aic.ScanMandiItem)
+		r.With(middleware.RequireRole("merchant", "shop_owner", "staff", "admin")).Post("/ai/voice-entry", aic.ParseVoiceEntry)
+		r.With(middleware.RequireRole("merchant", "shop_owner", "staff", "admin")).Post("/shops/me/ai/voice-entry", aic.ParseVoiceEntry)
 
 		// Shop Customer Khata (Udhar & settlement passbook)
 		r.Get("/shops/me/khata/summary", khatac.GetSummary)                                    // Shop

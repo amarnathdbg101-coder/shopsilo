@@ -292,9 +292,9 @@ func (s *POSService) CreateSale(ctx context.Context, shopOwnerUserID string, inp
 		lineTotal := math.Round((unitPrice*deductQty)*100) / 100
 		lineCost := math.Round((unitCost*deductQty)*100) / 100
 
-		// Item-wise GST calculation (only when shop is in 'regular' GST mode)
+		// Item-wise GST calculation (skipped only for 'composition' dealers who cannot charge tax on bills)
 		var itemTax float64
-		if strings.EqualFold(shop.GSTMode, "regular") && gstRate > 0 {
+		if !strings.EqualFold(shop.GSTMode, "composition") && gstRate > 0 {
 			if isTaxInclusive {
 				itemTax = math.Round((lineTotal-(lineTotal/(1.0+(gstRate/100.0))))*100) / 100
 			} else {
@@ -788,10 +788,14 @@ func (s *POSService) GetMonthlyGSTReport(ctx context.Context, shopOwnerUserID st
 	report.ShopName = shop.Name
 
 	// Generate ready-to-share WhatsApp copy for the Chartered Accountant
+	var slabLines strings.Builder
+	for _, sl := range report.Slabs {
+		slabLines.WriteString(fmt.Sprintf("\n  • %.0f%% GST: Taxable Rs. %.2f | CGST Rs. %.2f | SGST Rs. %.2f", sl.TaxRatePct, sl.TaxableAmount, sl.CGSTAmount, sl.SGSTAmount))
+	}
 	caText := fmt.Sprintf(
-		"Dear CA Sir, Here is the GST Sales Summary for %s (%s %d):\n- Total Invoices: %d\n- Gross Turnover: Rs. %.2f\n- Taxable Amount: Rs. %.2f\n- CGST (%.1f%%): Rs. %.2f\n- SGST (%.1f%%): Rs. %.2f\n- Total GST: Rs. %.2f\nGenerated via ShopMe POS.",
+		"Dear CA Sir, Here is the GST Sales Summary for %s (%s %d):\n- Total Invoices: %d\n- Gross Turnover: Rs. %.2f\n- Taxable Amount: Rs. %.2f\n- Total CGST: Rs. %.2f\n- Total SGST: Rs. %.2f\n- Total GST: Rs. %.2f%s\nGenerated via ShopMe POS.",
 		shop.Name, report.MonthName, report.Year, report.TotalBills, report.TotalGrossSales,
-		report.TotalTaxable, taxRate/2.0, report.TotalCGST, taxRate/2.0, report.TotalSGST, report.TotalTax,
+		report.TotalTaxable, report.TotalCGST, report.TotalSGST, report.TotalTax, slabLines.String(),
 	)
 	report.SummaryTextForCA = caText
 	report.WhatsAppShareURL = fmt.Sprintf("https://wa.me/?text=%s", url.QueryEscape(caText))
