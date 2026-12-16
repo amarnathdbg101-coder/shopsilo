@@ -78,6 +78,7 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 		r.Delete("/products/{id}", pc.Delete)                                                               // Shop
 		r.Delete("/shops/me/products/{id}", pc.Delete)                                                      // Shop Alias
 		r.Delete("/shops/me/products/batch", pc.BatchDelete)                                                // Shop
+		r.Post("/shops/me/products/batch-delete", pc.BatchDelete)                                           // Shop Alias (proxy-safe POST)
 		r.Patch("/shops/me/products/batch-status", pc.BatchToggleStatus)                                    // Shop
 		r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/images", upc.UploadProductImages) // Shop
 	r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/video", upc.UploadProductVideo)   // Shop

@@ -531,6 +531,10 @@ func (r *ProductRepo) BulkImportProducts(ctx context.Context, shopID string, ite
 		}
 	}
 
+	if importedCount > 0 || updatedCount > 0 {
+		r.InvalidateSearchCache()
+	}
+
 	return &dto.BulkImportResponse{
 		TotalRows:     len(items),
 		ImportedCount: importedCount,

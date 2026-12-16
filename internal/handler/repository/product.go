@@ -1510,20 +1510,31 @@ func (r *ProductRepo) Delete(ctx context.Context, id, shopID string) error {
 
 // BatchDelete soft deletes multiple products belonging to a shop in a single query.
 func (r *ProductRepo) BatchDelete(ctx context.Context, shopID string, productIDs []string) (int64, error) {
-	if len(productIDs) == 0 {
+	cleanIDs := make([]string, 0, len(productIDs))
+	seen := make(map[string]struct{}, len(productIDs))
+	for _, id := range productIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			if _, ok := seen[trimmed]; !ok {
+				seen[trimmed] = struct{}{}
+				cleanIDs = append(cleanIDs, trimmed)
+			}
+		}
+	}
+	if len(cleanIDs) == 0 {
 		return 0, nil
 	}
 
 	query := `
 		UPDATE products
 		SET is_active = false, deleted_at = NOW(), updated_at = NOW()
-		WHERE shop_id = $1 AND id::text = ANY($2)
+		WHERE shop_id = $1 AND id::text = ANY($2) AND deleted_at IS NULL
 	`
-	cmdTag, err := r.db.Exec(ctx, query, shopID, productIDs)
+	cmdTag, err := r.db.Exec(ctx, query, shopID, cleanIDs)
 	if err != nil {
 		r.logger.Error("failed to batch delete products", zap.Error(err), zap.String("shop_id", shopID))
 		return 0, err
 	}
+	r.InvalidateSearchCache()
 	return cmdTag.RowsAffected(), nil
 }
 
@@ -1536,12 +1547,13 @@ func (r *ProductRepo) BatchToggleStatus(ctx context.Context, shopID string, prod
 	query := `
 		UPDATE products
 		SET is_active = $1, updated_at = NOW()
-		WHERE shop_id = $2 AND id::text = ANY($3)
+		WHERE shop_id = $2 AND id::text = ANY($3) AND deleted_at IS NULL
 	`
 	cmdTag, err := r.db.Exec(ctx, query, isActive, shopID, productIDs)
 	if err != nil {
 		r.logger.Error("failed to batch toggle product status", zap.Error(err), zap.String("shop_id", shopID))
 		return 0, err
 	}
+	r.InvalidateSearchCache()
 	return cmdTag.RowsAffected(), nil
 }

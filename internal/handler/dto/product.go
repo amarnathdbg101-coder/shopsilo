@@ -188,11 +188,11 @@ type BulkImportResponse struct {
 }
 
 type BatchDeleteProductsRequest struct {
-	ProductIDs []string `json:"product_ids" validate:"required,min=1,max=100"`
+	ProductIDs []string `json:"product_ids" validate:"required,min=1,max=1000"`
 }
 
 type BatchToggleProductStatusRequest struct {
-	ProductIDs []string `json:"product_ids" validate:"required,min=1,max=100"`
+	ProductIDs []string `json:"product_ids" validate:"required,min=1,max=1000"`
 	IsActive   bool     `json:"is_active"`
 }
 

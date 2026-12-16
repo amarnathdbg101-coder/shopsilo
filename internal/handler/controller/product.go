@@ -151,16 +151,24 @@ func (c *ProductController) Delete(w http.ResponseWriter, r *http.Request) {
 
 // BatchDelete handles batch deleting multiple products (Protected - Shop Owner)
 func (c *ProductController) BatchDelete(w http.ResponseWriter, r *http.Request) {
-	claims := middleware.GetUserFromContext(r.Context())
-	if claims == nil || claims.UserID == "" {
-		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+	claims, ok := middleware.RequireUserClaims(w, r)
+	if !ok {
 		return
 	}
 
 	var input dto.BatchDeleteProductsRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil && len(r.URL.Query()["product_ids"]) == 0 && r.URL.Query().Get("ids") == "" {
+			reuse.Error(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	if len(input.ProductIDs) == 0 {
+		if qIDs := r.URL.Query()["product_ids"]; len(qIDs) > 0 {
+			input.ProductIDs = qIDs
+		} else if raw := strings.TrimSpace(r.URL.Query().Get("ids")); raw != "" {
+			input.ProductIDs = strings.Split(raw, ",")
+		}
 	}
 
 	if err := reuse.ValidateStruct(&input); err != nil {
@@ -170,11 +178,7 @@ func (c *ProductController) BatchDelete(w http.ResponseWriter, r *http.Request) 
 
 	res, err := c.productService.BatchDeleteProducts(r.Context(), claims.UserID, input.ProductIDs)
 	if err != nil {
-		if errors.Is(err, services.ErrShopNotFound) {
-			reuse.Error(w, http.StatusNotFound, "shop not found")
-			return
-		}
-		reuse.Error(w, http.StatusInternalServerError, err.Error())
+		writeServiceError(w, err, http.StatusInternalServerError)
 		return
 	}
 
