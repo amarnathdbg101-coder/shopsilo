@@ -114,3 +114,49 @@ func TestResolveImportColumnMap_StreamingRow(t *testing.T) {
 		t.Errorf("expected nil for empty row, got %+v", itemEmpty)
 	}
 }
+
+
+func TestParseRecordsToImportItems_LosslessCustomAttributes(t *testing.T) {
+	csvData := `Product Name,SKU,Barcode,Selling Price,Stock,Size,Colour,Fabric,Rack Location,Weight (Kg),Tags,Attribute 1 Name,Attribute 1 Value
+Cotton Kurta Set,KURTA-01,8901111222233,799,12,XL,Maroon,Pure Cotton,A-14,0.45,"ethnic,festive",Fit,Regular
+`
+	reader := csv.NewReader(bytes.NewReader([]byte(csvData)))
+	records, err := reader.ReadAll()
+	if err != nil {
+		t.Fatalf("Failed to read CSV: %v", err)
+	}
+
+	items := parseRecordsToImportItems(records)
+	if len(items) != 1 {
+		t.Fatalf("Expected 1 item, got %d", len(items))
+	}
+
+	it := items[0]
+	if it.SKU != "KURTA-01" {
+		t.Errorf("expected SKU 'KURTA-01', got %q", it.SKU)
+	}
+	if it.Barcode != "8901111222233" {
+		t.Errorf("expected Barcode '8901111222233', got %q", it.Barcode)
+	}
+	if it.Weight != 0.45 {
+		t.Errorf("expected Weight 0.45, got %v", it.Weight)
+	}
+	if len(it.Tags) != 2 || it.Tags[0] != "ethnic" || it.Tags[1] != "festive" {
+		t.Errorf("expected tags [ethnic festive], got %v", it.Tags)
+	}
+	if it.Attributes["size"] != "XL" {
+		t.Errorf("expected attributes['size']='XL', got %v", it.Attributes["size"])
+	}
+	if it.Attributes["color"] != "Maroon" {
+		t.Errorf("expected attributes['color']='Maroon' (normalized from Colour), got %v", it.Attributes["color"])
+	}
+	if it.Attributes["fabric"] != "Pure Cotton" {
+		t.Errorf("expected attributes['fabric']='Pure Cotton', got %v", it.Attributes["fabric"])
+	}
+	if it.Attributes["rack_location"] != "A-14" {
+		t.Errorf("expected attributes['rack_location']='A-14', got %v", it.Attributes["rack_location"])
+	}
+	if it.Attributes["fit"] != "Regular" {
+		t.Errorf("expected attributes['fit']='Regular' from Attribute 1 Name/Value, got %v", it.Attributes["fit"])
+	}
+}

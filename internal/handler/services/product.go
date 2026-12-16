@@ -741,9 +741,15 @@ type attrPair struct {
 	valCol  int
 }
 
+type customAttrCol struct {
+	col int
+	key string
+}
+
 type importColumnMap struct {
 	nameCol     int
 	skuCol      int
+	barcodeCol  int
 	priceCol    int
 	costCol     int
 	compareCol  int
@@ -756,14 +762,52 @@ type importColumnMap struct {
 	imageCol    int
 	hsnCol      int
 	gstCol      int
+	weightCol   int
+	tagsCol     int
 	attrPairs   []attrPair
+	customCols  []customAttrCol
 }
 
-// resolveImportColumnMap inspects the header row to dynamically locate and map product attribute columns.
+// canonicalAttrKey converts any CSV/Excel column header into a clean snake_case JSONB attribute key.
+// Normalizes common retail aliases (e.g. "Colour" -> "color", "Net Weight" -> "net_weight").
+func canonicalAttrKey(rawHeader string) string {
+	clean := strings.ToLower(strings.Trim(strings.TrimSpace(rawHeader), "\uFEFF\"' "))
+	if clean == "" {
+		return ""
+	}
+	var sb strings.Builder
+	sb.Grow(len(clean))
+	prevUnderscore := false
+	for i := 0; i < len(clean); i++ {
+		c := clean[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			sb.WriteByte(c)
+			prevUnderscore = false
+		} else if !prevUnderscore && sb.Len() > 0 {
+			sb.WriteByte('_')
+			prevUnderscore = true
+		}
+	}
+	key := strings.TrimRight(sb.String(), "_")
+	switch key {
+	case "colour":
+		return "color"
+	case "sizes":
+		return "size"
+	case "colours", "colors":
+		return "color"
+	default:
+		return key
+	}
+}
+
+// resolveImportColumnMap inspects the header row to dynamically locate and map product attribute columns,
+// preserving any unmapped or custom columns as structured JSONB attributes for 100% lossless import.
 func resolveImportColumnMap(header []string) *importColumnMap {
 	m := &importColumnMap{
 		nameCol:     -1,
 		skuCol:      -1,
+		barcodeCol:  -1,
 		priceCol:    -1,
 		costCol:     -1,
 		compareCol:  -1,
@@ -776,10 +820,18 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		imageCol:    -1,
 		hsnCol:      -1,
 		gstCol:      -1,
+		weightCol:   -1,
+		tagsCol:     -1,
 	}
+
+	mappedCols := make(map[int]bool, len(header))
 
 	for i, h := range header {
 		cleanH := strings.ToLower(strings.Trim(strings.TrimSpace(h), "\uFEFF\"' "))
+		if cleanH == "" {
+			continue
+		}
+
 		isAttr := strings.Contains(cleanH, "attribute") || strings.Contains(cleanH, "attr")
 		isBadge := strings.Contains(cleanH, "badge") || strings.Contains(cleanH, "featured")
 		isDiscount := strings.Contains(cleanH, "discount") || strings.Contains(cleanH, "%") ||
@@ -793,24 +845,31 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		isStock := strings.Contains(cleanH, "stock") || strings.Contains(cleanH, "qty") ||
 			strings.Contains(cleanH, "quantity") || strings.Contains(cleanH, "inventory") || strings.Contains(cleanH, "units")
 
-		// 1. Product Name (Strict: cannot be attribute, badge, discount, alert, or cost)
+		// 1. Product Name
 		if !isAttr && !isBadge && !isDiscount && !isAlert && !isCost {
 			if cleanH == "product name" || cleanH == "product_name" || cleanH == "item name" || cleanH == "item_name" ||
 				cleanH == "title" || cleanH == "name" || cleanH == "product" || cleanH == "item" || cleanH == "saman" || cleanH == "naam" {
 				m.nameCol = i
+				mappedCols[i] = true
 			} else if m.nameCol == -1 && (strings.Contains(cleanH, "name") || strings.Contains(cleanH, "title") || strings.Contains(cleanH, "product") || strings.Contains(cleanH, "item")) &&
-				!strings.Contains(cleanH, "category") && !strings.Contains(cleanH, "brand") {
+				!strings.Contains(cleanH, "category") && !strings.Contains(cleanH, "brand") && !strings.Contains(cleanH, "attribute") {
 				m.nameCol = i
+				mappedCols[i] = true
 			}
 		}
 
-		// 2. SKU / Barcode
+		// 2. Barcode (kept distinct from SKU when both columns exist)
 		if !isAttr && !isBadge {
-			if strings.Contains(cleanH, "sku") || strings.Contains(cleanH, "barcode") ||
-				strings.Contains(cleanH, "item code") || strings.Contains(cleanH, "product code") ||
-				strings.Contains(cleanH, "upc") || strings.Contains(cleanH, "ean") || cleanH == "code" {
+			if strings.Contains(cleanH, "barcode") || strings.Contains(cleanH, "upc") || strings.Contains(cleanH, "ean") || strings.Contains(cleanH, "gtin") {
+				if m.barcodeCol == -1 {
+					m.barcodeCol = i
+					mappedCols[i] = true
+				}
+			} else if strings.Contains(cleanH, "sku") || strings.Contains(cleanH, "item code") ||
+				strings.Contains(cleanH, "product code") || cleanH == "code" {
 				if m.skuCol == -1 {
 					m.skuCol = i
+					mappedCols[i] = true
 				}
 			}
 		}
@@ -819,13 +878,15 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		if isCost && !isDiscount {
 			if m.costCol == -1 {
 				m.costCol = i
+				mappedCols[i] = true
 			}
 		}
 
-		// 4. MRP / Compare Price (strictly exclude discount/margin)
+		// 4. MRP / Compare Price
 		if isCompare && !isDiscount {
 			if m.compareCol == -1 {
 				m.compareCol = i
+				mappedCols[i] = true
 			}
 		}
 
@@ -836,6 +897,7 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 				strings.Contains(cleanH, "rate") || cleanH == "sp" {
 				if m.priceCol == -1 {
 					m.priceCol = i
+					mappedCols[i] = true
 				}
 			}
 		}
@@ -844,13 +906,15 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		if isAlert {
 			if m.minStockCol == -1 {
 				m.minStockCol = i
+				mappedCols[i] = true
 			}
 		}
 
-		// 7. Stock Quantity (strictly exclude alert / min / low)
+		// 7. Stock Quantity
 		if isStock && !isAlert {
 			if m.stockCol == -1 {
 				m.stockCol = i
+				mappedCols[i] = true
 			}
 		}
 
@@ -860,16 +924,18 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 				strings.Contains(cleanH, "group") || strings.Contains(cleanH, "department") {
 				if m.catCol == -1 {
 					m.catCol = i
+					mappedCols[i] = true
 				}
 			}
 		}
 
 		// 9. Unit
 		if !isAttr {
-			if strings.Contains(cleanH, "unit") || strings.Contains(cleanH, "uom") ||
-				cleanH == "pack" || cleanH == "packaging" {
+			if cleanH == "unit" || cleanH == "uom" || cleanH == "pack" || cleanH == "packaging" ||
+				strings.Contains(cleanH, "unit") || strings.Contains(cleanH, "uom") {
 				if m.unitCol == -1 {
 					m.unitCol = i
+					mappedCols[i] = true
 				}
 			}
 		}
@@ -879,6 +945,7 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 			strings.Contains(cleanH, "notes") || strings.Contains(cleanH, "about") {
 			if m.descCol == -1 {
 				m.descCol = i
+				mappedCols[i] = true
 			}
 		}
 
@@ -888,6 +955,7 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 				strings.Contains(cleanH, "manufacturer") || strings.Contains(cleanH, "mfg") {
 				if m.brandCol == -1 {
 					m.brandCol = i
+					mappedCols[i] = true
 				}
 			}
 		}
@@ -896,6 +964,7 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		if strings.Contains(cleanH, "image") || strings.Contains(cleanH, "photo") || cleanH == "img" || cleanH == "pic" {
 			if m.imageCol == -1 {
 				m.imageCol = i
+				mappedCols[i] = true
 			}
 		}
 
@@ -903,6 +972,7 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		if strings.Contains(cleanH, "hsn") {
 			if m.hsnCol == -1 {
 				m.hsnCol = i
+				mappedCols[i] = true
 			}
 		}
 
@@ -910,22 +980,57 @@ func resolveImportColumnMap(header []string) *importColumnMap {
 		if strings.Contains(cleanH, "gst") || strings.Contains(cleanH, "tax") {
 			if m.gstCol == -1 {
 				m.gstCol = i
+				mappedCols[i] = true
 			}
 		}
 
-		// 15. Attribute pair detection (e.g. Attribute 1 Name, Attribute 1 Value)
+		// 15. Weight (e.g. "Weight", "Weight (Kg)", "Net Weight", "wt")
+		if !isAttr && (strings.Contains(cleanH, "weight") || cleanH == "wt") {
+			if m.weightCol == -1 {
+				m.weightCol = i
+				mappedCols[i] = true
+			}
+		}
+
+		// 16. Tags
+		if cleanH == "tags" || cleanH == "tag" || cleanH == "keywords" {
+			if m.tagsCol == -1 {
+				m.tagsCol = i
+				mappedCols[i] = true
+			}
+		}
+
+		// 17. Attribute pair detection (e.g. Attribute 1 Name, Attribute 1 Value)
 		if isAttr && strings.Contains(cleanH, "name") {
 			if i+1 < len(header) && strings.Contains(strings.ToLower(header[i+1]), "val") {
 				m.attrPairs = append(m.attrPairs, attrPair{nameCol: i, valCol: i + 1})
+				mappedCols[i] = true
+				mappedCols[i+1] = true
 			}
 		}
 	}
 
 	if m.nameCol == -1 {
 		m.nameCol = 0
+		mappedCols[0] = true
 	}
-	if m.priceCol == -1 {
+	if m.priceCol == -1 && len(header) > 1 && !mappedCols[1] {
 		m.priceCol = 1
+		mappedCols[1] = true
+	}
+	if m.skuCol == -1 && m.barcodeCol != -1 {
+		m.skuCol = m.barcodeCol
+	}
+
+	// 18. Lossless Catch-All: capture EVERY remaining column (Size, Color, Fabric, Expiry, Rack, etc.)
+	// into customCols so zero data is ever dropped during CSV/Excel import.
+	for i, h := range header {
+		if mappedCols[i] {
+			continue
+		}
+		if key := canonicalAttrKey(h); key != "" {
+			m.customCols = append(m.customCols, customAttrCol{col: i, key: key})
+		}
 	}
 
 	return m
@@ -946,14 +1051,18 @@ func (m *importColumnMap) parseRow(row []string) *dto.BulkImportProductItem {
 	}
 
 	item := dto.BulkImportProductItem{
-		Name: name,
+		Name:       name,
+		Attributes: make(map[string]interface{}),
 	}
 
 	if m.skuCol != -1 && m.skuCol < len(row) {
 		item.SKU = cleanImportSKU(row[m.skuCol])
 	}
+	if m.barcodeCol != -1 && m.barcodeCol < len(row) {
+		item.Barcode = cleanImportSKU(row[m.barcodeCol])
+	}
 
-	if m.priceCol < len(row) {
+	if m.priceCol != -1 && m.priceCol < len(row) {
 		pVal, _ := strconv.ParseFloat(cleanImportNumber(row[m.priceCol]), 64)
 		if pVal <= 0 {
 			pVal = 10.0 // Default price
@@ -1023,6 +1132,18 @@ func (m *importColumnMap) parseRow(row []string) *dto.BulkImportProductItem {
 			av := strings.TrimSpace(row[ap.valCol])
 			if an != "" && av != "" {
 				extraParts = append(extraParts, fmt.Sprintf("%s: %s", an, av))
+				if key := canonicalAttrKey(an); key != "" {
+					item.Attributes[key] = av
+				}
+			}
+		}
+	}
+
+	for _, cc := range m.customCols {
+		if cc.col < len(row) {
+			val := strings.TrimSpace(row[cc.col])
+			if val != "" {
+				item.Attributes[cc.key] = val
 			}
 		}
 	}
@@ -1048,11 +1169,33 @@ func (m *importColumnMap) parseRow(row []string) *dto.BulkImportProductItem {
 		gVal, _ := strconv.ParseFloat(cleanImportNumber(row[m.gstCol]), 64)
 		item.GSTRate = gVal
 	}
+	if m.weightCol != -1 && m.weightCol < len(row) {
+		rawW := strings.TrimSpace(row[m.weightCol])
+		if rawW != "" {
+			if wVal, err := strconv.ParseFloat(cleanImportNumber(rawW), 64); err == nil && wVal > 0 {
+				item.Weight = wVal
+			}
+			item.Attributes["weight_label"] = rawW
+		}
+	}
+	if m.tagsCol != -1 && m.tagsCol < len(row) {
+		rawTags := strings.TrimSpace(row[m.tagsCol])
+		if rawTags != "" {
+			for _, t := range strings.FieldsFunc(rawTags, func(r rune) bool { return r == ',' || r == ';' }) {
+				if trimmedTag := strings.TrimSpace(t); trimmedTag != "" {
+					item.Tags = append(item.Tags, trimmedTag)
+				}
+			}
+		}
+	}
 	if brandVal != "" {
 		item.Brand = brandVal
 	}
 	if item.Barcode == "" && item.SKU != "" {
 		item.Barcode = item.SKU
+	}
+	if len(item.Attributes) == 0 {
+		item.Attributes = nil
 	}
 
 	return &item

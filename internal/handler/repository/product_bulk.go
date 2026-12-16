@@ -208,20 +208,33 @@ func (r *ProductRepo) BulkImportProducts(ctx context.Context, shopID string, ite
 			minStock = 5
 		}
 
-		weight := 0.0
+		weight := item.Weight
+		if weight < 0 {
+			weight = 0
+		}
 
 		// Prepare images and attributes JSONB
 		imagesJSON := "[]"
-		if item.ImageURL != "" {
+		if len(item.Images) > 0 {
+			b, _ := json.Marshal(item.Images)
+			imagesJSON = string(b)
+		} else if item.ImageURL != "" {
 			b, _ := json.Marshal([]string{item.ImageURL})
 			imagesJSON = string(b)
 		}
 
-		attrs := make(map[string]interface{})
+		attrs := make(map[string]interface{}, len(item.Attributes)+6)
+		for k, v := range item.Attributes {
+			if k != "" && v != nil {
+				attrs[k] = v
+			}
+		}
 		if item.Barcode != "" {
 			attrs["barcode"] = item.Barcode
 		} else if sku != "" {
-			attrs["barcode"] = sku
+			if _, hasBarcode := attrs["barcode"]; !hasBarcode {
+				attrs["barcode"] = sku
+			}
 		}
 		if item.Brand != "" {
 			attrs["brand"] = item.Brand

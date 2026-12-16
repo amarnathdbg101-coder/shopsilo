@@ -152,22 +152,26 @@ type ClearanceMarkdownResponse struct {
 }
 
 type BulkImportProductItem struct {
-	Name          string  `json:"name"`
-	SKU           string  `json:"sku"`
-	Barcode       string  `json:"barcode,omitempty"`
-	Brand         string  `json:"brand,omitempty"`
-	ImageURL      string  `json:"image_url,omitempty"`
-	HSNCode       string  `json:"hsn_code,omitempty"`
-	GSTRate       float64 `json:"gst_rate,omitempty"`
-	Price         float64 `json:"price"`
-	CostPrice     float64 `json:"cost_price,omitempty"`
-	ComparePrice  float64 `json:"compare_price,omitempty"`
-	StockQuantity int     `json:"stock_quantity"`
-	MinStock      int     `json:"min_stock,omitempty"`
-	CategoryName  string  `json:"category_name,omitempty"`
-	CategoryID    string  `json:"category_id,omitempty"`
-	Unit          string  `json:"unit,omitempty"`
-	Description   string  `json:"description,omitempty"`
+	Name          string                 `json:"name"`
+	SKU           string                 `json:"sku"`
+	Barcode       string                 `json:"barcode,omitempty"`
+	Brand         string                 `json:"brand,omitempty"`
+	ImageURL      string                 `json:"image_url,omitempty"`
+	Images        []string               `json:"images,omitempty"`
+	HSNCode       string                 `json:"hsn_code,omitempty"`
+	GSTRate       float64                `json:"gst_rate,omitempty"`
+	Price         float64                `json:"price"`
+	CostPrice     float64                `json:"cost_price,omitempty"`
+	ComparePrice  float64                `json:"compare_price,omitempty"`
+	StockQuantity int                    `json:"stock_quantity"`
+	MinStock      int                    `json:"min_stock,omitempty"`
+	CategoryName  string                 `json:"category_name,omitempty"`
+	CategoryID    string                 `json:"category_id,omitempty"`
+	Unit          string                 `json:"unit,omitempty"`
+	Weight        float64                `json:"weight,omitempty"`
+	Tags          []string               `json:"tags,omitempty"`
+	Description   string                 `json:"description,omitempty"`
+	Attributes    map[string]interface{} `json:"attributes,omitempty"`
 }
 
 type BulkImportRequest struct {

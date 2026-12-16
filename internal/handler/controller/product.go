@@ -764,6 +764,10 @@ func parseFlexibleBulkImportJSON(data []byte) ([]dto.BulkImportProductItem, bool
 			Name:          getMapString(m, "name", "title", "product_name", "item_name", "saman"),
 			SKU:           getMapString(m, "sku", "code", "item_code", "product_code"),
 			Barcode:       getMapString(m, "barcode", "ean", "upc"),
+			Brand:         getMapString(m, "brand", "company", "manufacturer"),
+			ImageURL:      getMapString(m, "image_url", "image", "photo", "img"),
+			HSNCode:       getMapString(m, "hsn_code", "hsn"),
+			GSTRate:       getMapFloat(m, "gst_rate", "gst", "tax"),
 			Price:         getMapFloat(m, "price", "rate", "selling_price", "saleprice"),
 			CostPrice:     getMapFloat(m, "cost_price", "cost", "purchase_price", "buy_price", "wholesale_price"),
 			ComparePrice:  getMapFloat(m, "compare_price", "mrp", "original_price", "list_price"),
@@ -772,7 +776,46 @@ func parseFlexibleBulkImportJSON(data []byte) ([]dto.BulkImportProductItem, bool
 			CategoryName:  getMapString(m, "category_name", "category", "cat", "department"),
 			CategoryID:    getMapString(m, "category_id"),
 			Unit:          getMapString(m, "unit", "uom", "pack"),
+			Weight:        getMapFloat(m, "weight", "net_weight", "wt"),
 			Description:   getMapString(m, "description", "desc", "details"),
+		}
+
+		// Preserve explicit attributes object plus any custom fields (size, color, fabric, rack, etc.)
+		customAttrs := make(map[string]interface{})
+		if rawAttrs, ok := m["attributes"].(map[string]interface{}); ok {
+			for k, v := range rawAttrs {
+				if v != nil && fmt.Sprintf("%v", v) != "" {
+					customAttrs[k] = v
+				}
+			}
+		}
+		for k, v := range m {
+			if v == nil {
+				continue
+			}
+			lk := strings.ToLower(strings.TrimSpace(k))
+			switch lk {
+			case "name", "title", "product_name", "item_name", "saman",
+				"sku", "code", "item_code", "product_code",
+				"barcode", "ean", "upc", "brand", "company", "manufacturer",
+				"image_url", "image", "photo", "img", "hsn_code", "hsn", "gst_rate", "gst", "tax",
+				"price", "rate", "selling_price", "saleprice",
+				"cost_price", "cost", "purchase_price", "buy_price", "wholesale_price",
+				"compare_price", "mrp", "original_price", "list_price",
+				"stock_quantity", "stock", "quantity", "qty", "inventory",
+				"min_stock", "min_quantity", "threshold", "alert_stock",
+				"category_name", "category", "cat", "department", "category_id",
+				"unit", "uom", "pack", "weight", "net_weight", "wt",
+				"description", "desc", "details", "attributes", "tags", "images":
+				continue
+			default:
+				if str := strings.TrimSpace(fmt.Sprintf("%v", v)); str != "" && str != "<nil>" {
+					customAttrs[lk] = v
+				}
+			}
+		}
+		if len(customAttrs) > 0 {
+			item.Attributes = customAttrs
 		}
 
 		if item.Name != "" || item.Price > 0 {
