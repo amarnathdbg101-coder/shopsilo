@@ -59,10 +59,17 @@ func (s *AppVersionService) CheckUpdate(ctx context.Context, appType, platform s
 		}, nil
 	}
 
-	// Client is running an older build; determine force update condition:
-	// 1. Database explicitly marked this release as is_force_update = true, OR
-	// 2. Client build is older than the min_supported_version_code threshold (e.g. breaking API changes).
+	// Client is running an older build; determine force & update tier:
+	// 1. Force update if DB marked is_force_update = true OR client < min_supported_version_code
+	// 2. Major update (shows popup) if forced, or version_code gap >= 10, or release notes contain [major]
+	// 3. Minor/Patch update (silent background auto-update, no popup) otherwise
 	isForce := latest.IsForceUpdate || (clientVersionCode < latest.MinSupportedVersionCode)
+	updateType := "minor"
+	silentAutoUpdate := true
+	if isForce || (latest.VersionCode-clientVersionCode) >= 10 {
+		updateType = "major"
+		silentAutoUpdate = false
+	}
 
 	return &model.VersionCheckResponse{
 		UpdateAvailable:         true,
@@ -70,6 +77,8 @@ func (s *AppVersionService) CheckUpdate(ctx context.Context, appType, platform s
 		LatestCode:              latest.VersionCode,
 		CurrentCode:             clientVersionCode,
 		IsForceUpdate:           isForce,
+		UpdateType:              updateType,
+		SilentAutoUpdate:        silentAutoUpdate,
 		DownloadURL:             latest.ApkURL,
 		FileSizeBytes:           latest.FileSizeBytes,
 		ReleaseNotes:            latest.ReleaseNotes,

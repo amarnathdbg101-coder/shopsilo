@@ -21,13 +21,16 @@ type AppVersion struct {
 
 // VersionCheckResponse is the JSON payload delivered to Flutter apps during startup update checks.
 type VersionCheckResponse struct {
-	UpdateAvailable         bool     `json:"update_available"`
-	LatestVersion           string   `json:"latest_version"`
-	LatestCode              int      `json:"latest_code"`
-	CurrentCode             int      `json:"current_code"`
-	IsForceUpdate           bool     `json:"is_force_update"`
-	DownloadURL             string   `json:"download_url"`
-	FileSizeBytes           int64    `json:"file_size_bytes"`
-	ReleaseNotes            []string `json:"release_notes"`
-	MinSupportedVersionCode int      `json:"min_supported_version_code"`
+	UpdateAvailable         bool                   `json:"update_available"`
+	LatestVersion           string                 `json:"latest_version"`
+	LatestCode              int                    `json:"latest_code"`
+	CurrentCode             int                    `json:"current_code"`
+	IsForceUpdate           bool                   `json:"is_force_update"`
+	UpdateType              string                 `json:"update_type"`        // "major", "minor", or "patch"
+	SilentAutoUpdate        bool                   `json:"silent_auto_update"` // true for minor/patch background updates
+	DownloadURL             string                 `json:"download_url"`
+	FileSizeBytes           int64                  `json:"file_size_bytes"`
+	ReleaseNotes            []string               `json:"release_notes"`
+	MinSupportedVersionCode int                    `json:"min_supported_version_code"`
+	UiConfig                map[string]interface{} `json:"ui_config,omitempty"`
 }
