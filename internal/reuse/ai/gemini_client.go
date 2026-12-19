@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/envx"
 )
 
 const (
@@ -43,8 +46,18 @@ type GeminiClient struct {
 // If httpClient is nil, a pooled default client with tuned connection reuse is created.
 func NewGeminiClient(httpClient *http.Client, rotator *KeyRotator) *GeminiClient {
 	if httpClient == nil {
+		dialer := &net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
 		httpClient = &http.Client{
 			Transport: &http.Transport{
+				DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+					network := strings.ToLower(strings.TrimSpace(envx.Get("HTTP_NETWORK", "tcp4")))
+					switch network {
+					case "tcp", "tcp4", "tcp6":
+					default:
+						network = "tcp4"
+					}
+					return dialer.DialContext(ctx, network, addr)
+				},
 				MaxIdleConns:        200,
 				MaxIdleConnsPerHost: 50,
 				IdleConnTimeout:     120 * time.Second,

@@ -8,13 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/cachex"
+	"github.com/amarnathdbg101-coder/gox/envx"
 	"go.uber.org/zap"
 
 	"shopMe/internal/handler/dto"
@@ -24,49 +23,17 @@ import (
 	"shopMe/internal/utils"
 )
 
-type aiCacheEntry struct {
-	response  string
-	expiresAt time.Time
-}
-
-var (
-	aiCacheMu sync.RWMutex
-	aiCache   = make(map[string]aiCacheEntry)
+var aiCache = cachex.New[string, string](
+	cachex.WithMaxEntries[string, string](500),
+	cachex.WithDefaultTTL[string, string](1*time.Hour),
 )
 
 func getAICache(key string) (string, bool) {
-	aiCacheMu.RLock()
-	defer aiCacheMu.RUnlock()
-	entry, found := aiCache[key]
-	if !found || time.Now().After(entry.expiresAt) {
-		return "", false
-	}
-	return entry.response, true
+	return aiCache.Get(key)
 }
 
 func setAICache(key, resp string, ttl time.Duration) {
-	aiCacheMu.Lock()
-	defer aiCacheMu.Unlock()
-	now := time.Now()
-	if len(aiCache) > 500 {
-		for k, v := range aiCache {
-			if now.After(v.expiresAt) {
-				delete(aiCache, k)
-			}
-		}
-		if len(aiCache) > 250 {
-			for k := range aiCache {
-				delete(aiCache, k)
-				if len(aiCache) <= 250 {
-					break
-				}
-			}
-		}
-	}
-	aiCache[key] = aiCacheEntry{
-		response:  resp,
-		expiresAt: time.Now().Add(ttl),
-	}
+	aiCache.Set(key, resp, ttl)
 }
 
 type AIService struct {
@@ -75,15 +42,9 @@ type AIService struct {
 }
 
 func NewAIService(shopRepo *repository.ShopRepo) *AIService {
-	transport := &http.Transport{
-		MaxIdleConns:        200,
-		MaxIdleConnsPerHost: 50,
-		IdleConnTimeout:     120 * time.Second,
-	}
-
 	keys := utils.MustLoad().GeminiAPIKeys
 	if len(keys) == 0 {
-		fallbackKey := os.Getenv("GEMINI_API_KEY")
+		fallbackKey := envx.Get("GEMINI_API_KEY", "")
 		if fallbackKey != "" {
 			keys = ai.ParseCommaList(fallbackKey)
 		}
@@ -95,13 +56,9 @@ func NewAIService(shopRepo *repository.ShopRepo) *AIService {
 		zap.L().Info("AIService initialized", zap.Int("active_keys", len(keys)), zap.Strings("models", getGeminiModels()))
 	}
 
-	httpClient := &http.Client{
-		Transport: transport,
-		Timeout:   45 * time.Second,
-	}
 	return &AIService{
 		shopRepo: shopRepo,
-		gemini:   ai.NewGeminiClient(httpClient, ai.NewKeyRotator(keys)),
+		gemini:   ai.NewGeminiClient(nil, ai.NewKeyRotator(keys)),
 	}
 }
 
@@ -110,7 +67,7 @@ func getGeminiModels() []string {
 }
 
 func getGeminiAPIKey() string {
-	k := strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+	k := strings.TrimSpace(envx.Get("GEMINI_API_KEY", ""))
 	if k != "" && !strings.Contains(k, ",") {
 		return strings.Trim(k, `"'`)
 	}

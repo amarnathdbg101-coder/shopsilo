@@ -2,12 +2,11 @@ package reuse
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"fmt"
 	"math/big"
 	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/authx"
 )
 
 // normalizePhoneForHash extracts the last 10 digits of a phone number
@@ -38,16 +37,10 @@ func GenerateCryptoSecureOTP() (string, error) {
 	return fmt.Sprintf("%06d", n.Int64()+100000), nil
 }
 
-// HashOTP computes a SHA-256 keyed hash combining normalized phone, OTP, and secret key without string concats.
+// HashOTP computes a SHA-256 keyed hash combining normalized phone, OTP, and secret key.
 func HashOTP(phone, otp, secret string) string {
 	cleanPhone := normalizePhoneForHash(phone)
-	h := sha256.New()
-	h.Write([]byte(cleanPhone))
-	h.Write([]byte{':'})
-	h.Write([]byte(otp))
-	h.Write([]byte{':'})
-	h.Write([]byte(secret))
-	return hex.EncodeToString(h.Sum(nil))
+	return authx.HashToken(cleanPhone + ":" + otp + ":" + secret)
 }
 
 // VerifyOTPHash validates an input OTP against an expected hash in constant time
@@ -57,5 +50,5 @@ func VerifyOTPHash(phone, otp, secret, expectedHash string) bool {
 		return false
 	}
 	computed := HashOTP(phone, otp, secret)
-	return subtle.ConstantTimeCompare([]byte(computed), []byte(expectedHash)) == 1
+	return authx.ConstantTimeEqual(computed, expectedHash)
 }

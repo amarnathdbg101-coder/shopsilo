@@ -6,13 +6,12 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"os"
-	"os/signal"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/concx"
+	"github.com/amarnathdbg101-coder/gox/httpx"
 	"go.uber.org/zap"
 )
 
@@ -37,15 +36,15 @@ func NewServer(port string, handler http.Handler) *http.Server {
 	// Support both ":8080" and "8080" formats
 	cleanPort = strings.TrimPrefix(cleanPort, ":")
 
-	return &http.Server{
-		Addr:              net.JoinHostPort("0.0.0.0", cleanPort),
-		Handler:           handler,
-		ReadHeaderTimeout: defaultReadHeaderTimeout,
-		ReadTimeout:       defaultReadTimeout,
-		WriteTimeout:      defaultWriteTimeout,
-		IdleTimeout:       defaultIdleTimeout,
-		MaxHeaderBytes:    defaultMaxHeaderBytes,
-	}
+	srv := httpx.NewServer(
+		net.JoinHostPort("0.0.0.0", cleanPort),
+		handler,
+		httpx.WithReadTimeout(defaultReadTimeout),
+		httpx.WithWriteTimeout(defaultWriteTimeout),
+		httpx.WithIdleTimeout(defaultIdleTimeout),
+	)
+	srv.ReadHeaderTimeout = defaultReadHeaderTimeout
+	return srv
 }
 
 // StartServer starts the HTTP server in a separate background goroutine.
@@ -73,61 +72,46 @@ func StartServer(server *http.Server, logger *zap.Logger) {
 // GracefulShutdown coordinates a clean, non-disruptive teardown of the HTTP server
 // and all dependent background workers upon receiving SIGINT or SIGTERM signals.
 func GracefulShutdown(server *http.Server, stopApp context.CancelFunc, logger *zap.Logger, wg ...*sync.WaitGroup) {
-	// 1. Listen for OS termination signals (SIGINT, SIGTERM)
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	sd := concx.NewShutdown()
 
-	sig := <-stop
-	signal.Stop(stop) // Deregister signal notifier to prevent leaks
-
-	if logger != nil {
-		logger.Info("shutdown signal received, stopping services gracefully...", zap.String("signal", sig.String()))
-	}
-
-	// 2. Stop application background workers context
-	if stopApp != nil {
-		stopApp()
-	}
-
-	// 3. Gracefully shutdown HTTP server with a timeout deadline
-	ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
-	defer cancel()
-
-	if server != nil {
-		if err := server.Shutdown(ctx); err != nil {
-			if logger != nil {
-				logger.Error("server forced to shutdown due to timeout or error", zap.Error(err))
-			}
-		} else if logger != nil {
-			logger.Info("http listener closed, active connections finished")
-		}
-	}
-
-	// 4. Drain background worker goroutines (if WaitGroup provided)
+	// Registered in reverse of execution order (concx.Shutdown runs hooks in LIFO order):
+	// 1. stopApp -> 2. server.Shutdown -> 3. wg.Wait
 	if len(wg) > 0 && wg[0] != nil {
-		if logger != nil {
-			logger.Info("waiting for background workers to complete cleanly...")
-		}
-		done := make(chan struct{})
-		go func() {
-			wg[0].Wait()
-			close(done)
-		}()
-
-		select {
-		case <-done:
-			if logger != nil {
-				logger.Info("all background workers terminated gracefully")
+		waitGroup := wg[0]
+		sd.Register("background-workers", func(ctx context.Context) error {
+			done := make(chan struct{})
+			go func() {
+				waitGroup.Wait()
+				close(done)
+			}()
+			select {
+			case <-done:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-		case <-time.After(defaultWorkerDrainTimeout):
-			if logger != nil {
-				logger.Warn("background workers drain timed out, proceeding with exit")
-			}
-		}
+		})
+	}
+	if server != nil {
+		sd.Register("http-server", func(ctx context.Context) error {
+			return server.Shutdown(ctx)
+		})
+	}
+	if stopApp != nil {
+		sd.Register("app-context", func(_ context.Context) error {
+			stopApp()
+			return nil
+		})
 	}
 
-	if logger != nil {
+	if err := sd.WaitForSignal(context.Background(), defaultShutdownTimeout); err != nil {
+		if logger != nil {
+			logger.Warn("graceful shutdown completed with warning", zap.Error(err))
+		}
+	} else if logger != nil {
 		logger.Info("server exited cleanly")
-		_ = logger.Sync() // Flush buffered logs before termination
+	}
+	if logger != nil {
+		_ = logger.Sync()
 	}
 }

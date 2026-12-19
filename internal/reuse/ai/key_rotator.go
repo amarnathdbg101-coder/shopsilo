@@ -1,4 +1,5 @@
-// Package ai provides thread-safe API key rotation and health tracking for Gemini AI.
+// Package ai provides thread-safe API key rotation and health tracking for Gemini AI
+// backed by github.com/amarnathdbg101-coder/gox/aix.
 package ai
 
 import (
@@ -6,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/aix"
 )
 
 var (
@@ -25,10 +28,9 @@ type KeyHealth struct {
 
 // KeyRotator manages thread-safe round-robin API key rotation and health tracking.
 type KeyRotator struct {
-	mu           sync.RWMutex
-	keys         []string
-	currentIndex int
-	health       map[string]*KeyHealth
+	inner  *aix.KeyRotator
+	mu     sync.Mutex
+	health map[string]*KeyHealth
 }
 
 // NewKeyRotator initializes a new key rotator with the given keys.
@@ -43,135 +45,104 @@ func NewKeyRotator(keys []string) *KeyRotator {
 		if clean != "" && !seen[clean] {
 			seen[clean] = true
 			cleanKeys = append(cleanKeys, clean)
-			health[clean] = &KeyHealth{
-				Key: clean,
-			}
+			health[clean] = &KeyHealth{Key: clean}
 		}
 	}
 
 	return &KeyRotator{
-		keys:         cleanKeys,
-		currentIndex: 0,
-		health:       health,
+		inner:  aix.NewKeyRotator(cleanKeys),
+		health: health,
 	}
 }
 
 // HasKeys returns true if there is at least one key configured.
 func (r *KeyRotator) HasKeys() bool {
-	if r == nil {
+	if r == nil || r.inner == nil {
 		return false
 	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return len(r.keys) > 0
+	return r.inner.HasKeys()
 }
 
 // GetNextKey retrieves the next healthy, non-rate-limited key in round-robin sequence.
 // If all keys are rate-limited, returns the key that will recover earliest along with ErrAllKeysExhausted.
 func (r *KeyRotator) GetNextKey() (string, error) {
-	if r == nil {
+	if r == nil || r.inner == nil {
 		return "", ErrNoKeysConfigured
 	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	total := len(r.keys)
-	if total == 0 {
+	k, err := r.inner.Next()
+	if errors.Is(err, aix.ErrNoProviders) {
 		return "", ErrNoKeysConfigured
 	}
-
-	now := time.Now()
-
-	// 1. Try to find a healthy key starting from current index
-	for i := 0; i < total; i++ {
-		idx := (r.currentIndex + i) % total
-		k := r.keys[idx]
-		h := r.health[k]
-
-		// Check if cooldown has elapsed
-		if h.IsRateLimited && now.After(h.RateLimitedUntil) {
-			h.IsRateLimited = false
-			h.ConsecutiveErrors = 0
-		}
-
-		if !h.IsRateLimited {
-			r.currentIndex = (idx + 1) % total
+	if errors.Is(err, aix.ErrAllKeysExhausted) {
+		return k, ErrAllKeysExhausted
+	}
+	if k != "" {
+		r.mu.Lock()
+		if h, ok := r.health[k]; ok {
 			h.TotalCalls++
-			return k, nil
+			h.IsRateLimited = false
 		}
+		r.mu.Unlock()
 	}
-
-	// 2. If all are rate limited, pick the key that will recover earliest
-	var earliestKey string
-	var earliestTime time.Time
-
-	for _, k := range r.keys {
-		h := r.health[k]
-		if earliestKey == "" || h.RateLimitedUntil.Before(earliestTime) {
-			earliestKey = k
-			earliestTime = h.RateLimitedUntil
-		}
-	}
-
-	return earliestKey, ErrAllKeysExhausted
+	return k, err
 }
 
 // MarkRateLimited sets a cooldown period for a key (e.g. after receiving HTTP 429).
 func (r *KeyRotator) MarkRateLimited(key string, cooldown time.Duration) {
-	if r == nil || key == "" {
+	if r == nil || r.inner == nil || key == "" {
 		return
 	}
+	r.inner.MarkRateLimited(key, cooldown)
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if h, ok := r.health[key]; ok {
 		h.IsRateLimited = true
 		h.RateLimitedUntil = time.Now().Add(cooldown)
 		h.ConsecutiveErrors++
 	}
+	r.mu.Unlock()
 }
 
 // MarkSuccess clears errors on a key after a successful response.
 func (r *KeyRotator) MarkSuccess(key string) {
-	if r == nil || key == "" {
+	if r == nil || r.inner == nil || key == "" {
 		return
 	}
+	r.inner.MarkSuccess(key)
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if h, ok := r.health[key]; ok {
 		h.ConsecutiveErrors = 0
 		h.IsRateLimited = false
 		h.TotalSuccess++
 	}
+	r.mu.Unlock()
 }
 
 // MarkError records a general error for a key. If error threshold is met, puts key on short cooldown.
 func (r *KeyRotator) MarkError(key string) {
-	if r == nil || key == "" {
+	if r == nil || r.inner == nil || key == "" {
 		return
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if h, ok := r.health[key]; ok {
+	h, ok := r.health[key]
+	if ok {
 		h.ConsecutiveErrors++
 		if h.ConsecutiveErrors >= 3 {
 			h.IsRateLimited = true
 			h.RateLimitedUntil = time.Now().Add(1 * time.Minute)
+			r.mu.Unlock()
+			r.inner.MarkRateLimited(key, 1*time.Minute)
+			return
 		}
 	}
+	r.mu.Unlock()
 }
 
 // KeyCount returns total active keys configured.
 func (r *KeyRotator) KeyCount() int {
-	if r == nil {
+	if r == nil || r.inner == nil {
 		return 0
 	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return len(r.keys)
+	return r.inner.KeyCount()
 }
 
 // ParseCommaList splits a comma-separated string into a clean slice of deduplicated keys.

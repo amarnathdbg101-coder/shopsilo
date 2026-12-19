@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/smtp"
 	"net/url"
 	"os"
+	"github.com/amarnathdbg101-coder/gox/envx"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
@@ -23,6 +25,15 @@ import (
 var googleOAuthHTTPClient = &http.Client{
 	Timeout: 8 * time.Second,
 	Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			network := strings.ToLower(strings.TrimSpace(envx.Get("HTTP_NETWORK", "tcp4")))
+			switch network {
+			case "tcp", "tcp4", "tcp6":
+			default:
+				network = "tcp4"
+			}
+			return (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
+		},
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 20,
 		IdleConnTimeout:     90 * time.Second,

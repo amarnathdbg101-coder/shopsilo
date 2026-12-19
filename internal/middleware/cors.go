@@ -2,13 +2,14 @@ package middleware
 
 import (
 	"net/http"
-	"os"
 	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/envx"
 )
 
 // CORS handles Cross-Origin Resource Sharing and injects standard Security Headers
 func CORS(next http.Handler) http.Handler {
-	allowedOriginsEnv := os.Getenv("ALLOWED_ORIGINS")
+	allowedOriginsEnv := envx.Get("ALLOWED_ORIGINS", "")
 	allowedMap := make(map[string]bool)
 
 	if allowedOriginsEnv != "" && allowedOriginsEnv != "*" {

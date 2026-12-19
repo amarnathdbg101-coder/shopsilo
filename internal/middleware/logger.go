@@ -2,11 +2,11 @@ package middleware
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/envx"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -20,7 +20,7 @@ var (
 func New() *zap.Logger {
 	globalLoggerOnce.Do(func() {
 		var config zap.Config
-		if strings.ToLower(os.Getenv("ENV")) == "production" {
+		if strings.ToLower(envx.Get("ENV", "")) == "production" {
 			config = zap.NewProductionConfig()
 			config.EncoderConfig.TimeKey = "ts"
 			config.EncoderConfig.EncodeTime = zapcore.EpochMillisTimeEncoder

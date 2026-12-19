@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -486,16 +485,8 @@ func NewGeminiMerchantAssistantModel(keys []string) MerchantAssistantModel {
 		config := utils.MustLoad()
 		keys = config.GeminiAPIKeys
 	}
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			MaxIdleConns:        40,
-			MaxIdleConnsPerHost: 10,
-			IdleConnTimeout:     90 * time.Second,
-		},
-		Timeout: 45 * time.Second,
-	}
 	return &GeminiMerchantAssistantModel{
-		gemini: ai.NewGeminiClient(httpClient, ai.NewKeyRotator(keys)),
+		gemini: ai.NewGeminiClient(nil, ai.NewKeyRotator(keys)),
 	}
 }
 

@@ -3,15 +3,15 @@ package utils
 
 import (
 	"log"
-	"os"
 	"strings"
 	"sync"
 
-	"github.com/joho/godotenv" // for local .env file
+	"github.com/amarnathdbg101-coder/gox/envx"
 )
 
 type Config struct {
 	Port          string   `koanf:"PORT"`
+	HTTPNetwork   string   `koanf:"HTTP_NETWORK"`
 	DBURL         string   `koanf:"DATABASE_URL"`
 	Jwt           string   `koanf:"JWT_SECRET"`
 	Bucket        string   `koanf:"R2_BUCKET"`
@@ -31,21 +31,19 @@ var (
 func MustLoad() Config {
 	configOnce.Do(func() {
 		// Load .env file (supports local dev and VPS deployment paths)
-		for _, envFile := range []string{".env", "../.env", "../../.env", "../../../.env", "/root/shopsilo/.env", "/root/shopsilo/cmd/api/.env"} {
-			_ = godotenv.Load(envFile)
-		}
+		_ = envx.LoadFile(envx.WithFile(".env", "../.env", "../../.env", "../../../.env", "/root/shopsilo/.env", "/root/shopsilo/cmd/api/.env"))
 
-		port := os.Getenv("PORT")
+		port := envx.Get("PORT", "")
 		if port == "" {
 			log.Fatalf("PORT environment variable is required")
 		}
 
-		database := os.Getenv("DATABASE_URL")
+		database := envx.Get("DATABASE_URL", "")
 		if database == "" {
 			log.Fatalf("DATABASE_URL environment variable is required")
 		}
 
-		jwt := os.Getenv("JWT_SECRET")
+		jwt := envx.Get("JWT_SECRET", "")
 		if jwt == "" {
 			log.Fatalf("JWT_SECRET environment variable is required")
 		}
@@ -53,35 +51,36 @@ func MustLoad() Config {
 			log.Printf("[SECURITY WARNING] JWT_SECRET is shorter than 16 characters! Use a strong secret in production.")
 		}
 
-		bucket := os.Getenv("R2_BUCKET")
+		bucket := envx.Get("R2_BUCKET", "")
 		if bucket == "" {
 			log.Fatalf("R2_BUCKET environment variable is required")
 		}
 
-		accessKey := os.Getenv("R2_ACCESS_KEY")
+		accessKey := envx.Get("R2_ACCESS_KEY", "")
 		if accessKey == "" {
 			log.Fatalf("R2_ACCESS_KEY environment variable is required")
 		}
 
-		secretKey := os.Getenv("R2_SECRET_KEY")
+		secretKey := envx.Get("R2_SECRET_KEY", "")
 		if secretKey == "" {
 			log.Fatalf("R2_SECRET_KEY environment variable is required")
 		}
 
-		r2Endpoint := os.Getenv("R2_ENDPOINT")
+		r2Endpoint := envx.Get("R2_ENDPOINT", "")
 		if r2Endpoint == "" {
 			log.Fatalf("R2_ENDPOINT environment variable is required")
 		}
 
 		cachedConfig = Config{
 			Port:          port,
+			HTTPNetwork:   envx.Get("HTTP_NETWORK", "tcp4"),
 			DBURL:         database,
 			Jwt:           jwt,
 			AccessKey:     accessKey,
 			Endpoint:      r2Endpoint,
 			SecretKey:     secretKey,
 			Bucket:        bucket,
-			PublicURL:     os.Getenv("R2_PUBLIC_URL"),
+			PublicURL:     envx.Get("R2_PUBLIC_URL", ""),
 			GeminiAPIKeys: getCombinedGeminiKeys(),
 		}
 	})
@@ -90,8 +89,8 @@ func MustLoad() Config {
 }
 
 func getCombinedGeminiKeys() []string {
-	k1 := os.Getenv("GEMINI_API_KEYS")
-	k2 := os.Getenv("GEMINI_API_KEY")
+	k1 := envx.Get("GEMINI_API_KEYS", "")
+	k2 := envx.Get("GEMINI_API_KEY", "")
 	var combined []string
 	seen := make(map[string]bool)
 
