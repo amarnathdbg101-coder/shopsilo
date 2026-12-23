@@ -23,6 +23,8 @@ var (
 	ErrReservationExpired   = errors.New("reservation has expired")
 	ErrReservationNotActive = errors.New("reservation is not active")
 	ErrInsufficientStock    = errors.New("insufficient stock to reserve product")
+	ErrDuplicateUPIRef      = errors.New("this UTR / UPI reference number has already been submitted")
+	ErrInvalidPaymentState  = errors.New("reservation is not eligible for this payment action")
 )
 
 type ReservationRepo struct {
@@ -92,14 +94,26 @@ func (r *ReservationRepo) CreateWithTx(ctx context.Context, tx pgx.Tx, res *mode
 		return nil, ErrInsufficientStock
 	}
 
+	paymentMethod := strings.TrimSpace(res.PaymentMethod)
+	if paymentMethod == "" {
+		paymentMethod = "PAY_AT_STORE"
+	}
+	paymentStatus := strings.TrimSpace(res.PaymentStatus)
+	if paymentStatus == "" {
+		paymentStatus = "UNPAID"
+	}
+
 	query := `
 		INSERT INTO reservations (
 			reservation_number, user_id, shop_id, product_id, quantity, pickup_code,
-			status, expires_at, notes, created_at, updated_at
+			status, expires_at, notes, payment_method, payment_status, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, NOW(), NOW())
+		VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $10, NOW(), NOW())
 		RETURNING id, reservation_number, user_id, shop_id, product_id, quantity, pickup_code,
-		          status, expires_at, completed_at, COALESCE(notes, ''), created_at, updated_at
+		          status, expires_at, completed_at, COALESCE(notes, ''),
+		          COALESCE(payment_method, 'PAY_AT_STORE'), COALESCE(payment_status, 'UNPAID'),
+		          COALESCE(upi_ref_no, ''), payment_verified_at, COALESCE(payment_notes, ''),
+		          created_at, updated_at
 	`
 	created := &model.Reservation{}
 	err = tx.QueryRow(
@@ -113,6 +127,8 @@ func (r *ReservationRepo) CreateWithTx(ctx context.Context, tx pgx.Tx, res *mode
 		res.PickupCode,
 		res.ExpiresAt,
 		strings.TrimSpace(res.Notes),
+		paymentMethod,
+		paymentStatus,
 	).Scan(
 		&created.ID,
 		&created.ReservationNumber,
@@ -125,6 +141,11 @@ func (r *ReservationRepo) CreateWithTx(ctx context.Context, tx pgx.Tx, res *mode
 		&created.ExpiresAt,
 		&created.CompletedAt,
 		&created.Notes,
+		&created.PaymentMethod,
+		&created.PaymentStatus,
+		&created.UPIRefNo,
+		&created.PaymentVerifiedAt,
+		&created.PaymentNotes,
 		&created.CreatedAt,
 		&created.UpdatedAt,
 	)
@@ -143,11 +164,15 @@ func (r *ReservationRepo) CreateWithTx(ctx context.Context, tx pgx.Tx, res *mode
 func (r *ReservationRepo) FindByID(ctx context.Context, id string) (*model.Reservation, error) {
 	query := `
 		SELECT r.id, r.reservation_number, COALESCE(r.user_id::text, ''), r.shop_id, COALESCE(r.product_id::text, ''), r.quantity, r.pickup_code,
-		       r.status, r.expires_at, r.completed_at, COALESCE(r.notes, ''), r.created_at, r.updated_at,
+		       r.status, r.expires_at, r.completed_at, COALESCE(r.notes, ''),
+		       COALESCE(r.payment_method, 'PAY_AT_STORE'), COALESCE(r.payment_status, 'UNPAID'),
+		       COALESCE(r.upi_ref_no, ''), r.payment_verified_at, COALESCE(r.payment_notes, ''),
+		       r.created_at, r.updated_at,
 		       COALESCE(s.name, 'Local Store') AS shop_name,
 		       COALESCE(s.slug, '') AS shop_slug,
 		       COALESCE(s.phone, '') AS shop_phone,
 		       COALESCE(s.address, '') AS shop_address,
+		       COALESCE(s.upi_id, '') AS shop_upi_id,
 		       s.latitude, s.longitude,
 		       COALESCE(p.name, 'Product Item') AS product_name,
 		       COALESCE(p.slug, '') AS product_slug,
@@ -179,12 +204,18 @@ func (r *ReservationRepo) FindByID(ctx context.Context, id string) (*model.Reser
 		&res.ExpiresAt,
 		&res.CompletedAt,
 		&res.Notes,
+		&res.PaymentMethod,
+		&res.PaymentStatus,
+		&res.UPIRefNo,
+		&res.PaymentVerifiedAt,
+		&res.PaymentNotes,
 		&res.CreatedAt,
 		&res.UpdatedAt,
 		&res.Shop.Name,
 		&res.Shop.Slug,
 		&res.Shop.Phone,
 		&res.Shop.Address,
+		&res.ShopUPIID,
 		&res.Shop.Latitude,
 		&res.Shop.Longitude,
 		&res.Product.Name,
@@ -255,11 +286,15 @@ func (r *ReservationRepo) FindByUserID(ctx context.Context, userID string, filte
 
 	query := fmt.Sprintf(`
 		SELECT r.id, r.reservation_number, COALESCE(r.user_id::text, ''), r.shop_id, COALESCE(r.product_id::text, ''), r.quantity, r.pickup_code,
-		       r.status, r.expires_at, r.completed_at, COALESCE(r.notes, ''), r.created_at, r.updated_at,
+		       r.status, r.expires_at, r.completed_at, COALESCE(r.notes, ''),
+		       COALESCE(r.payment_method, 'PAY_AT_STORE'), COALESCE(r.payment_status, 'UNPAID'),
+		       COALESCE(r.upi_ref_no, ''), r.payment_verified_at, COALESCE(r.payment_notes, ''),
+		       r.created_at, r.updated_at,
 		       COALESCE(s.name, 'Local Store') AS shop_name,
 		       COALESCE(s.slug, '') AS shop_slug,
 		       COALESCE(s.phone, '') AS shop_phone,
 		       COALESCE(s.address, '') AS shop_address,
+		       COALESCE(s.upi_id, '') AS shop_upi_id,
 		       s.latitude, s.longitude,
 		       COALESCE(p.name, 'Product Item') AS product_name,
 		       COALESCE(p.slug, '') AS product_slug,
@@ -304,12 +339,18 @@ func (r *ReservationRepo) FindByUserID(ctx context.Context, userID string, filte
 			&res.ExpiresAt,
 			&res.CompletedAt,
 			&res.Notes,
+			&res.PaymentMethod,
+			&res.PaymentStatus,
+			&res.UPIRefNo,
+			&res.PaymentVerifiedAt,
+			&res.PaymentNotes,
 			&res.CreatedAt,
 			&res.UpdatedAt,
 			&res.Shop.Name,
 			&res.Shop.Slug,
 			&res.Shop.Phone,
 			&res.Shop.Address,
+			&res.ShopUPIID,
 			&res.Shop.Latitude,
 			&res.Shop.Longitude,
 			&res.Product.Name,
@@ -383,7 +424,10 @@ func (r *ReservationRepo) FindByShopID(ctx context.Context, shopID string, filte
 
 	query := fmt.Sprintf(`
 		SELECT r.id, r.reservation_number, COALESCE(r.user_id::text, ''), r.shop_id, COALESCE(r.product_id::text, ''), r.quantity, r.pickup_code,
-		       r.status, r.expires_at, r.completed_at, COALESCE(r.notes, ''), r.created_at, r.updated_at,
+		       r.status, r.expires_at, r.completed_at, COALESCE(r.notes, ''),
+		       COALESCE(r.payment_method, 'PAY_AT_STORE'), COALESCE(r.payment_status, 'UNPAID'),
+		       COALESCE(r.upi_ref_no, ''), r.payment_verified_at, COALESCE(r.payment_notes, ''),
+		       r.created_at, r.updated_at,
 		       COALESCE(p.name, 'Product Item') AS product_name,
 		       COALESCE(p.slug, '') AS product_slug,
 		       COALESCE(p.price, 0) AS product_price,
@@ -396,7 +440,7 @@ func (r *ReservationRepo) FindByShopID(ctx context.Context, shopID string, filte
 		LEFT JOIN products p ON r.product_id = p.id
 		LEFT JOIN users u ON r.user_id = u.id
 		WHERE %s
-		ORDER BY (r.status = 'active' OR r.status = 'pending') DESC, r.created_at DESC
+		ORDER BY (r.payment_status = 'PENDING_VERIFICATION') DESC, (r.status = 'active' OR r.status = 'pending') DESC, r.created_at DESC
 		LIMIT $%d OFFSET $%d
 	`, whereSQL, argIdx, argIdx+1)
 
@@ -429,6 +473,11 @@ func (r *ReservationRepo) FindByShopID(ctx context.Context, shopID string, filte
 			&res.ExpiresAt,
 			&res.CompletedAt,
 			&res.Notes,
+			&res.PaymentMethod,
+			&res.PaymentStatus,
+			&res.UPIRefNo,
+			&res.PaymentVerifiedAt,
+			&res.PaymentNotes,
 			&res.CreatedAt,
 			&res.UpdatedAt,
 			&res.Product.Name,
@@ -496,7 +545,10 @@ func (r *ReservationRepo) VerifyAndCompleteWithTx(ctx context.Context, tx pgx.Tx
 		      OR id::text = $4
 		  )
 		RETURNING id, reservation_number, user_id, shop_id, product_id, quantity, pickup_code,
-		          status, expires_at, completed_at, COALESCE(notes, ''), created_at, updated_at
+		          status, expires_at, completed_at, COALESCE(notes, ''),
+		          COALESCE(payment_method, 'PAY_AT_STORE'), COALESCE(payment_status, 'UNPAID'),
+		          COALESCE(upi_ref_no, ''), payment_verified_at, COALESCE(payment_notes, ''),
+		          created_at, updated_at
 	`
 	res := &model.Reservation{}
 	err := tx.QueryRow(ctx, query, shopID, cleanCode, unhashedCode, cleanResNum).Scan(
@@ -511,6 +563,11 @@ func (r *ReservationRepo) VerifyAndCompleteWithTx(ctx context.Context, tx pgx.Tx
 		&res.ExpiresAt,
 		&res.CompletedAt,
 		&res.Notes,
+		&res.PaymentMethod,
+		&res.PaymentStatus,
+		&res.UPIRefNo,
+		&res.PaymentVerifiedAt,
+		&res.PaymentNotes,
 		&res.CreatedAt,
 		&res.UpdatedAt,
 	)
@@ -597,6 +654,116 @@ func (r *ReservationRepo) CancelWithTx(ctx context.Context, tx pgx.Tx, id string
 		}
 	}
 
+	return res, nil
+}
+
+// SubmitUPIProofWithTx records a customer-submitted UTR reference for an active UPI_QR reservation.
+func (r *ReservationRepo) SubmitUPIProofWithTx(ctx context.Context, tx pgx.Tx, id, userID, upiRefNo, notes string) (*model.Reservation, error) {
+	query := `
+		UPDATE reservations
+		SET upi_ref_no = $1,
+		    payment_status = 'PENDING_VERIFICATION',
+		    payment_notes = $2,
+		    updated_at = NOW()
+		WHERE (id::text = $3 OR reservation_number = $3)
+		  AND user_id = $4
+		  AND (status = 'active' OR status = 'pending')
+		  AND payment_method = 'UPI_QR'
+		  AND payment_status IN ('PAYMENT_PENDING', 'REJECTED')
+		RETURNING id, reservation_number, COALESCE(user_id::text, ''), shop_id, COALESCE(product_id::text, ''), quantity, pickup_code,
+		          status, expires_at, completed_at, COALESCE(notes, ''),
+		          COALESCE(payment_method, 'UPI_QR'), COALESCE(payment_status, 'PENDING_VERIFICATION'),
+		          COALESCE(upi_ref_no, ''), payment_verified_at, COALESCE(payment_notes, ''),
+		          created_at, updated_at
+	`
+	res := &model.Reservation{}
+	err := tx.QueryRow(ctx, query, strings.TrimSpace(upiRefNo), strings.TrimSpace(notes), strings.TrimSpace(id), userID).Scan(
+		&res.ID,
+		&res.ReservationNumber,
+		&res.UserID,
+		&res.ShopID,
+		&res.ProductID,
+		&res.Quantity,
+		&res.PickupCode,
+		&res.Status,
+		&res.ExpiresAt,
+		&res.CompletedAt,
+		&res.Notes,
+		&res.PaymentMethod,
+		&res.PaymentStatus,
+		&res.UPIRefNo,
+		&res.PaymentVerifiedAt,
+		&res.PaymentNotes,
+		&res.CreatedAt,
+		&res.UpdatedAt,
+	)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrDuplicateUPIRef
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidPaymentState
+		}
+		return nil, err
+	}
+	return res, nil
+}
+
+// VerifyUPIPaymentWithTx lets the merchant approve or reject a customer's submitted UPI UTR proof.
+func (r *ReservationRepo) VerifyUPIPaymentWithTx(ctx context.Context, tx pgx.Tx, id, shopID, action, notes string) (*model.Reservation, error) {
+	newStatus := "REJECTED"
+	verifiedExpr := "NULL"
+	if strings.ToUpper(strings.TrimSpace(action)) == "APPROVE" {
+		newStatus = "VERIFIED"
+		verifiedExpr = "NOW()"
+	}
+
+	query := fmt.Sprintf(`
+		UPDATE reservations
+		SET payment_status = $1,
+		    payment_verified_at = %s,
+		    payment_notes = $2,
+		    updated_at = NOW()
+		WHERE (id::text = $3 OR reservation_number = $3)
+		  AND shop_id = $4
+		  AND (status = 'active' OR status = 'pending')
+		  AND payment_method = 'UPI_QR'
+		  AND payment_status = 'PENDING_VERIFICATION'
+		RETURNING id, reservation_number, COALESCE(user_id::text, ''), shop_id, COALESCE(product_id::text, ''), quantity, pickup_code,
+		          status, expires_at, completed_at, COALESCE(notes, ''),
+		          COALESCE(payment_method, 'UPI_QR'), COALESCE(payment_status, 'PENDING_VERIFICATION'),
+		          COALESCE(upi_ref_no, ''), payment_verified_at, COALESCE(payment_notes, ''),
+		          created_at, updated_at
+	`, verifiedExpr)
+
+	res := &model.Reservation{}
+	err := tx.QueryRow(ctx, query, newStatus, strings.TrimSpace(notes), strings.TrimSpace(id), shopID).Scan(
+		&res.ID,
+		&res.ReservationNumber,
+		&res.UserID,
+		&res.ShopID,
+		&res.ProductID,
+		&res.Quantity,
+		&res.PickupCode,
+		&res.Status,
+		&res.ExpiresAt,
+		&res.CompletedAt,
+		&res.Notes,
+		&res.PaymentMethod,
+		&res.PaymentStatus,
+		&res.UPIRefNo,
+		&res.PaymentVerifiedAt,
+		&res.PaymentNotes,
+		&res.CreatedAt,
+		&res.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidPaymentState
+		}
+		return nil, err
+	}
 	return res, nil
 }
 

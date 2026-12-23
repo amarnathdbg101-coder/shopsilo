@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"net/url"
 	"regexp"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/utils"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -138,6 +140,18 @@ func (s *ReservationService) CreateReservation(ctx context.Context, userID strin
 		holdHours = 4
 	}
 
+	paymentMethod := strings.ToUpper(strings.TrimSpace(input.PaymentMethod))
+	if paymentMethod == "" {
+		paymentMethod = "PAY_AT_STORE"
+	}
+	paymentStatus := "UNPAID"
+	if paymentMethod == "UPI_QR" {
+		if strings.TrimSpace(shop.UPIID) == "" {
+			return nil, errors.New("shop has not configured a UPI ID for online payment")
+		}
+		paymentStatus = "PAYMENT_PENDING"
+	}
+
 	reservation := &model.Reservation{
 		ReservationNumber: generateReservationNumber(),
 		UserID:            userID,
@@ -148,6 +162,8 @@ func (s *ReservationService) CreateReservation(ctx context.Context, userID strin
 		Status:            "active",
 		ExpiresAt:         time.Now().Add(time.Duration(holdHours) * time.Hour),
 		Notes:             strings.TrimSpace(input.Notes),
+		PaymentMethod:     paymentMethod,
+		PaymentStatus:     paymentStatus,
 	}
 
 	tx, err := s.resRepo.BeginTx(ctx)
@@ -175,6 +191,7 @@ func (s *ReservationService) CreateReservation(ctx context.Context, userID strin
 	}
 
 	enrichShop(fullRes.Shop)
+	populateReservationUPI(fullRes)
 
 	productImg := ""
 	if len(prod.Images) > 0 {
@@ -197,6 +214,9 @@ func (s *ReservationService) CreateReservation(ctx context.Context, userID strin
 		"customer_phone":     fullRes.CustomerPhone,
 		"notes":              fullRes.Notes,
 		"status":             fullRes.Status,
+		"payment_method":     fullRes.PaymentMethod,
+		"payment_status":     fullRes.PaymentStatus,
+		"upi_ref_no":         fullRes.UPIRefNo,
 		"created_at":         fullRes.CreatedAt.In(utils.IndianLocation).Format(time.RFC3339),
 		"expires_at":         fullRes.ExpiresAt.In(utils.IndianLocation).Format(time.RFC3339),
 		"created_at_display": fullRes.CreatedAt.In(utils.IndianLocation).Format("02-Jan 03:04 PM"),
@@ -221,6 +241,7 @@ func (s *ReservationService) ListUserReservations(ctx context.Context, userID st
 
 	for _, r := range list {
 		enrichShop(r.Shop)
+		populateReservationUPI(r)
 	}
 
 	totalPages := 0
@@ -251,6 +272,7 @@ func (s *ReservationService) GetReservationByID(ctx context.Context, id, userID 
 	}
 
 	enrichShop(res.Shop)
+	populateReservationUPI(res)
 	return res, nil
 }
 
@@ -379,16 +401,25 @@ func (s *ReservationService) VerifyShopReservation(ctx context.Context, shopOwne
 	}
 
 	billNum := fmt.Sprintf("PICKUP-%s", completed.ReservationNumber)
+	posPayMethod := "pickup_counter"
+	cashAmt := totalAmount
+	onlineAmt := 0.0
+	if strings.EqualFold(completed.PaymentMethod, "UPI_QR") && strings.EqualFold(completed.PaymentStatus, "VERIFIED") {
+		posPayMethod = "upi_pickup"
+		cashAmt = 0
+		onlineAmt = totalAmount
+	}
+
 	var billID string
 	billQuery := `
 		INSERT INTO pos_bills (
 			shop_id, bill_number, customer_phone, subtotal, discount_amount, total_amount, total_cost, payment_method, cash_amount, online_amount, khata_amount, created_at
 		)
-		VALUES ($1, $2, $3, $4, 0, $4, $5, 'pickup_counter', $4, 0, 0, NOW())
+		VALUES ($1, $2, $3, $4, 0, $4, $5, $6, $7, $8, 0, NOW())
 		ON CONFLICT (bill_number) DO NOTHING
 		RETURNING id
 	`
-	if err := tx.QueryRow(ctx, billQuery, shop.ID, billNum, customerPhone, totalAmount, totalCost).Scan(&billID); err == nil && billID != "" {
+	if err := tx.QueryRow(ctx, billQuery, shop.ID, billNum, customerPhone, totalAmount, totalCost, posPayMethod, cashAmt, onlineAmt).Scan(&billID); err == nil && billID != "" {
 		var pIDParam interface{} = nil
 		if completed.ProductID != "" {
 			pIDParam = completed.ProductID
@@ -415,7 +446,7 @@ func (s *ReservationService) VerifyShopReservation(ctx context.Context, shopOwne
 	wsHub.BroadcastToShop(shop.ID, "POS_SALE_COMPLETED", map[string]interface{}{
 		"bill_number":    billNum,
 		"total_amount":   totalAmount,
-		"payment_method": "pickup_counter",
+		"payment_method": posPayMethod,
 	})
 
 	return completed, nil
@@ -465,4 +496,183 @@ func (s *ReservationService) CancelShopReservation(ctx context.Context, id, shop
 	})
 
 	return cancelled, nil
+}
+
+// buildReservationUPIURL builds an NPCI-compliant UPI deep link for a shop's reservation order.
+func buildReservationUPIURL(upiID, shopName, resNumber string, amount float64) string {
+	cleanUPI := strings.TrimSpace(upiID)
+	if cleanUPI == "" || amount <= 0 {
+		return ""
+	}
+	pn := strings.TrimSpace(shopName)
+	if pn == "" {
+		pn = "ShopSilo Store"
+	}
+	tn := fmt.Sprintf("Order %s", strings.TrimSpace(resNumber))
+	return fmt.Sprintf(
+		"upi://pay?pa=%s&pn=%s&am=%.2f&cu=INR&tn=%s",
+		url.QueryEscape(cleanUPI),
+		url.QueryEscape(pn),
+		amount,
+		url.QueryEscape(tn),
+	)
+}
+
+var upiRefRegex = regexp.MustCompile(`^[A-Z0-9]{8,35}$`)
+var payableNoteRegex = regexp.MustCompile(`Payable:\s*₹\s*([0-9]+(?:\.[0-9]+)?)`)
+
+func normalizeUPIRef(raw string) (string, error) {
+	cleaned := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(raw), " ", ""))
+	if !upiRefRegex.MatchString(cleaned) {
+		return "", errors.New("valid UTR / UPI reference number (8-35 alphanumeric characters) is required")
+	}
+	return cleaned, nil
+}
+
+func populateReservationUPI(res *model.Reservation) {
+	if res == nil {
+		return
+	}
+	// If cart checkout recorded an exact discounted/multi-item Payable amount in notes, honor it for UPI QR & display.
+	if res.Notes != "" {
+		if m := payableNoteRegex.FindStringSubmatch(res.Notes); len(m) > 1 {
+			if parsed, err := strconv.ParseFloat(m[1], 64); err == nil && parsed > 0 {
+				res.TotalAmount = parsed
+			}
+		}
+	}
+	if res.PaymentMethod != "UPI_QR" || strings.TrimSpace(res.ShopUPIID) == "" {
+		return
+	}
+	shopName := ""
+	if res.Shop != nil {
+		shopName = res.Shop.Name
+	}
+	res.UPIPaymentURL = buildReservationUPIURL(res.ShopUPIID, shopName, res.ReservationNumber, res.TotalAmount)
+}
+
+// SubmitReservationUPI records a customer's UTR/UPI reference number and notifies the shop counter via WebSocket.
+func (s *ReservationService) SubmitReservationUPI(ctx context.Context, id, userID string, input dto.SubmitReservationUPIRequest) (*model.Reservation, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(userID) == "" {
+		return nil, ErrReservationNotFound
+	}
+	cleanRef, err := normalizeUPIRef(input.UPIRefNo)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.resRepo.BeginTx(ctx)
+	if err != nil {
+		return nil, errors.New("failed to start transaction")
+	}
+	defer tx.Rollback(ctx)
+
+	updated, err := s.resRepo.SubmitUPIProofWithTx(ctx, tx, id, userID, cleanRef, input.Notes)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, errors.New("failed to commit UPI payment submission")
+	}
+
+	fullRes, err := s.resRepo.FindByID(ctx, updated.ID)
+	if err != nil {
+		fullRes = updated
+	} else {
+		enrichShop(fullRes.Shop)
+		populateReservationUPI(fullRes)
+	}
+
+	wsHub := GetWebSocketHub(nil)
+	wsHub.BroadcastToShop(fullRes.ShopID, "RESERVATION_PAYMENT_SUBMITTED", map[string]interface{}{
+		"id":                 fullRes.ID,
+		"reservation_number": fullRes.ReservationNumber,
+		"product_name":       fullRes.ProductName,
+		"quantity":           fullRes.Quantity,
+		"total_price":        fullRes.TotalAmount,
+		"customer_name":      fullRes.CustomerName,
+		"customer_phone":     fullRes.CustomerPhone,
+		"payment_method":     fullRes.PaymentMethod,
+		"payment_status":     fullRes.PaymentStatus,
+		"upi_ref_no":         fullRes.UPIRefNo,
+		"payment_notes":      fullRes.PaymentNotes,
+		"created_at_display": fullRes.CreatedAt.In(utils.IndianLocation).Format("02-Jan 03:04 PM"),
+	})
+	wsHub.BroadcastToCustomer(userID, "RESERVATION_STATUS_MUTATED", map[string]interface{}{
+		"id":                 fullRes.ID,
+		"reservation_number": fullRes.ReservationNumber,
+		"status":             fullRes.Status,
+		"payment_status":     fullRes.PaymentStatus,
+		"upi_ref_no":         fullRes.UPIRefNo,
+		"message":            "UTR submitted! Waiting for shop owner confirmation.",
+	})
+
+	return fullRes, nil
+}
+
+// VerifyReservationUPI lets the shop owner confirm (APPROVE) or reject (REJECT) a customer's UPI payment proof.
+func (s *ReservationService) VerifyReservationUPI(ctx context.Context, id, shopOwnerUserID string, input dto.VerifyReservationUPIRequest) (*model.Reservation, error) {
+	if strings.TrimSpace(id) == "" {
+		return nil, ErrReservationNotFound
+	}
+	shop, err := s.shopRepo.FindByUserID(ctx, shopOwnerUserID)
+	if err != nil {
+		if errors.Is(err, repository.ErrShopNotFound) {
+			return nil, ErrShopNotFound
+		}
+		return nil, err
+	}
+
+	action := strings.ToUpper(strings.TrimSpace(input.Action))
+	if action != "APPROVE" && action != "REJECT" {
+		return nil, errors.New("action must be APPROVE or REJECT")
+	}
+
+	tx, err := s.resRepo.BeginTx(ctx)
+	if err != nil {
+		return nil, errors.New("failed to start transaction")
+	}
+	defer tx.Rollback(ctx)
+
+	updated, err := s.resRepo.VerifyUPIPaymentWithTx(ctx, tx, id, shop.ID, action, input.Notes)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, errors.New("failed to commit UPI verification")
+	}
+
+	fullRes, err := s.resRepo.FindByID(ctx, updated.ID)
+	if err != nil {
+		fullRes = updated
+	} else {
+		enrichShop(fullRes.Shop)
+		populateReservationUPI(fullRes)
+	}
+
+	msg := "Store could not verify your UPI payment. Please check UTR and retry."
+	if action == "APPROVE" {
+		msg = "Payment confirmed by store! Your order is ready for pickup."
+	}
+
+	wsHub := GetWebSocketHub(nil)
+	wsHub.BroadcastToCustomer(fullRes.UserID, "RESERVATION_STATUS_MUTATED", map[string]interface{}{
+		"id":                 fullRes.ID,
+		"reservation_number": fullRes.ReservationNumber,
+		"status":             fullRes.Status,
+		"payment_status":     fullRes.PaymentStatus,
+		"upi_ref_no":         fullRes.UPIRefNo,
+		"payment_notes":      fullRes.PaymentNotes,
+		"message":            msg,
+	})
+	wsHub.BroadcastToShop(shop.ID, "RESERVATION_PAYMENT_VERIFIED", map[string]interface{}{
+		"id":                 fullRes.ID,
+		"reservation_number": fullRes.ReservationNumber,
+		"payment_status":     fullRes.PaymentStatus,
+		"upi_ref_no":         fullRes.UPIRefNo,
+	})
+
+	return fullRes, nil
 }

@@ -15,6 +15,13 @@ type Reservation struct {
 	ExpiresAt         time.Time  `json:"expires_at"`
 	CompletedAt       *time.Time `json:"completed_at,omitempty"`
 	Notes             string     `json:"notes,omitempty"`
+	PaymentMethod     string     `json:"payment_method"`                // 'PAY_AT_STORE', 'UPI_QR'
+	PaymentStatus     string     `json:"payment_status"`                // 'UNPAID', 'PAYMENT_PENDING', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'
+	UPIRefNo          string     `json:"upi_ref_no,omitempty"`
+	PaymentVerifiedAt *time.Time `json:"payment_verified_at,omitempty"`
+	PaymentNotes      string     `json:"payment_notes,omitempty"`
+	UPIPaymentURL     string     `json:"upi_payment_url,omitempty"`
+	ShopUPIID         string     `json:"shop_upi_id,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
 

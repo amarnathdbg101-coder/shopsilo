@@ -164,6 +164,7 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 		// Merchant In-Store Pickup Holds & Counter POS Billing
 		r.Get("/reservations", resc.ListShopReservations)
 		r.Post("/reservations/verify", resc.VerifyShopReservation)
+		r.Post("/reservations/{id}/verify-upi", resc.VerifyUPIPayment)
 		r.Post("/reservations/{id}/cancel", resc.CancelShopReservation)
 		r.Post("/pos/checkout", posc.CreateSale)
 		r.Get("/pos/summary", posc.GetDailySummary)

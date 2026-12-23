@@ -210,12 +210,14 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 		r.Post("/reservations", resc.Create)                            // Customer
 		r.Get("/reservations", resc.ListUserReservations)               // Customer
 		r.Get("/reservations/{id}", resc.GetByID)                       // Customer
-		r.Post("/reservations/{id}/cancel", resc.CancelUserReservation) // Customer
+		r.Post("/reservations/{id}/cancel", resc.CancelUserReservation)    // Customer
+		r.Post("/reservations/{id}/pay-upi", resc.SubmitUPIPayment)      // Customer
 
 		// In-Store Reservations (Shopkeeper counter management)
-		r.Get("/shops/me/reservations", resc.ListShopReservations)               // Shop
-		r.Post("/shops/me/reservations/verify", resc.VerifyShopReservation)      // Shop
-		r.Post("/shops/me/reservations/{id}/cancel", resc.CancelShopReservation) // Shop
+		r.Get("/shops/me/reservations", resc.ListShopReservations)                  // Shop
+		r.Post("/shops/me/reservations/verify", resc.VerifyShopReservation)         // Shop
+		r.Post("/shops/me/reservations/{id}/verify-upi", resc.VerifyUPIPayment)     // Shop
+		r.Post("/shops/me/reservations/{id}/cancel", resc.CancelShopReservation)    // Shop
 
 		// Shop Reviews (Customer)
 		r.Post("/shops/{slug}/reviews", revc.AddOrUpdate) // Customer

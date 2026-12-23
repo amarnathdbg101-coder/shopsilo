@@ -232,3 +232,89 @@ func (c *ReservationController) CancelShopReservation(w http.ResponseWriter, r *
 
 	reuse.Success(w, "Reservation cancelled from shop side and inventory released", res)
 }
+
+// SubmitUPIPayment lets a customer submit their UTR/UPI reference number for an active UPI_QR reservation.
+func (c *ReservationController) SubmitUPIPayment(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
+		return
+	}
+
+	var input dto.SubmitReservationUPIRequest
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	res, err := c.service.SubmitReservationUPI(r.Context(), id, claims.UserID, input)
+	if err != nil {
+		if errors.Is(err, repository.ErrDuplicateUPIRef) {
+			reuse.Error(w, http.StatusConflict, err.Error())
+			return
+		}
+		if errors.Is(err, repository.ErrInvalidPaymentState) || errors.Is(err, services.ErrReservationNotFound) {
+			reuse.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	reuse.Success(w, "UTR submitted! Waiting for shop owner confirmation.", res)
+}
+
+// VerifyUPIPayment lets the shop owner confirm (APPROVE) or reject (REJECT) a customer's UPI payment proof.
+func (c *ReservationController) VerifyUPIPayment(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetUserFromContext(r.Context())
+	if claims == nil || claims.UserID == "" {
+		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
+		return
+	}
+
+	var input dto.VerifyReservationUPIRequest
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	res, err := c.service.VerifyReservationUPI(r.Context(), id, claims.UserID, input)
+	if err != nil {
+		if errors.Is(err, services.ErrShopNotFound) {
+			reuse.Error(w, http.StatusNotFound, "you have not registered a shop yet")
+			return
+		}
+		if errors.Is(err, repository.ErrInvalidPaymentState) || errors.Is(err, services.ErrReservationNotFound) {
+			reuse.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		reuse.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	msg := "UPI payment rejected. Customer notified to retry."
+	if strings.EqualFold(input.Action, "APPROVE") {
+		msg = "UPI payment confirmed! Order is verified."
+	}
+	reuse.Success(w, msg, res)
+}

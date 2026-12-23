@@ -95,6 +95,7 @@ func registerPublicRoutes(r chi.Router, c *app.Container) {
 
 			r.Post("/reservations", resc.Create)
 			r.Get("/reservations", resc.ListUserReservations)
+			r.Post("/reservations/{id}/pay-upi", resc.SubmitUPIPayment)
 			r.Post("/reservations/{id}/cancel", resc.CancelUserReservation)
 			r.Get("/ws", wsc.ServeCustomerWebSocket) // Personal live orders & notifications
 		})
