@@ -14,23 +14,21 @@ import (
 	"shopMe/internal/reuse"
 	"shopMe/internal/utils"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/cachex"
 	"golang.org/x/sync/errgroup"
 )
 
 type ShopService struct {
-	shopRepo         *repository.ShopRepo
-	userRepo         *repository.UserRepo
-	modRepo          *repository.ModerationRepo
-	categoryRepo     *repository.CategoryRepo
-	productRepo      *repository.ProductRepo
-	posRepo          *repository.POSRepo
-	loyaltyRepo      *repository.LoyaltyRepo
-	catMu            sync.RWMutex
-	cachedCategories []*model.Category
-	categoriesExpiry time.Time
+	shopRepo     *repository.ShopRepo
+	userRepo     *repository.UserRepo
+	modRepo      *repository.ModerationRepo
+	categoryRepo *repository.CategoryRepo
+	productRepo  *repository.ProductRepo
+	posRepo      *repository.POSRepo
+	loyaltyRepo  *repository.LoyaltyRepo
+	categoryCache *cachex.Cache[string, []*model.Category]
 }
 
 func NewShopService(shopRepo *repository.ShopRepo, userRepo *repository.UserRepo, modRepo *repository.ModerationRepo) *ShopService {
@@ -38,6 +36,10 @@ func NewShopService(shopRepo *repository.ShopRepo, userRepo *repository.UserRepo
 		shopRepo: shopRepo,
 		userRepo: userRepo,
 		modRepo:  modRepo,
+		categoryCache: cachex.New[string, []*model.Category](
+			cachex.WithMaxEntries[string, []*model.Category](16),
+			cachex.WithDefaultTTL[string, []*model.Category](5*time.Minute),
+		),
 	}
 }
 
@@ -629,28 +631,30 @@ func (s *ShopService) GetMerchantDashboard(ctx context.Context, shopOwnerUserID 
 }
 
 func (s *ShopService) getCachedCategories(ctx context.Context) []*model.Category {
-	s.catMu.RLock()
-	if len(s.cachedCategories) > 0 && time.Now().Before(s.categoriesExpiry) {
-		cats := s.cachedCategories
-		s.catMu.RUnlock()
-		return cats
-	}
-	s.catMu.RUnlock()
-
 	if s.categoryRepo == nil {
 		return []*model.Category{}
 	}
+	if s.categoryCache == nil {
+		cats, err := s.categoryRepo.FindAll(ctx)
+		if err != nil || cats == nil {
+			return []*model.Category{}
+		}
+		return cats
+	}
 
-	cats, err := s.categoryRepo.FindAll(ctx)
+	cats, err := s.categoryCache.GetOrLoad(ctx, "all", 5*time.Minute, func(loadCtx context.Context) ([]*model.Category, error) {
+		found, findErr := s.categoryRepo.FindAll(loadCtx)
+		if findErr != nil {
+			return nil, findErr
+		}
+		if found == nil {
+			return []*model.Category{}, nil
+		}
+		return found, nil
+	})
 	if err != nil || cats == nil {
 		return []*model.Category{}
 	}
-
-	s.catMu.Lock()
-	s.cachedCategories = cats
-	s.categoriesExpiry = time.Now().Add(5 * time.Minute)
-	s.catMu.Unlock()
-
 	return cats
 }
 

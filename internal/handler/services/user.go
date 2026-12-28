@@ -133,7 +133,11 @@ func (s *UserService) SendRegistrationOTP(ctx context.Context, input dto.SendPho
 	}
 
 	// 5. Store keyed SHA-256 hash in database
-	jwtSecret := utils.MustLoad().Jwt
+	config, err := utils.MustLoad()
+	if err != nil {
+		return nil, errors.New("failed to load configuration")
+	}
+	jwtSecret := config.Jwt
 	otpHash := reuse.HashOTP(cleanPhone, otp, jwtSecret)
 
 	if s.otpRepo != nil {
@@ -216,7 +220,11 @@ func (s *UserService) VerifyRegistrationOTP(ctx context.Context, input dto.Verif
 	}
 
 	// Verify keyed hash in constant time
-	jwtSecret := utils.MustLoad().Jwt
+	config, err := utils.MustLoad()
+	if err != nil {
+		return nil, err
+	}
+	jwtSecret := config.Jwt
 	valid := reuse.VerifyOTPHash(cleanPhone, otp, jwtSecret, record.OTPHash)
 	if !valid {
 		newAttempts, _ := s.otpRepo.IncrementAttempts(ctx, record.ID)
@@ -273,7 +281,11 @@ func (s *UserService) Register(ctx context.Context, input dto.UserRegisterReques
 	// 2. Optional verification token validation (only validated if non-empty token passed)
 	verificationID := ""
 	if strings.TrimSpace(input.VerificationToken) != "" {
-		jwtSecret := utils.MustLoad().Jwt
+		config, err := utils.MustLoad()
+		if err != nil {
+			return nil, err
+		}
+		jwtSecret := config.Jwt
 		claims, err := reuse.VerifyPhoneVerificationToken(input.VerificationToken, jwtSecret)
 		if err != nil {
 			return nil, ErrInvalidVerificationToken
@@ -588,7 +600,11 @@ func (s *UserService) GoogleLogin(ctx context.Context, input dto.GoogleLoginRequ
 			return nil, utils.ErrInvalidPhoneNumber
 		}
 
-		jwtSecret := utils.MustLoad().Jwt
+		config, err := utils.MustLoad()
+		if err != nil {
+			return nil, err
+		}
+		jwtSecret := config.Jwt
 		claims, err := reuse.VerifyPhoneVerificationToken(input.VerificationToken, jwtSecret)
 		if err != nil {
 			return nil, ErrInvalidVerificationToken
@@ -770,7 +786,11 @@ func (s *UserService) ForgotPassword(ctx context.Context, input dto.ForgotPasswo
 		}, nil
 	}
 
-	jwtSecret := utils.MustLoad().Jwt
+	config, err := utils.MustLoad()
+	if err != nil {
+		return nil, err
+	}
+	jwtSecret := config.Jwt
 	resetToken, err := reuse.GenerateResetToken(user.ID, user.Email, user.PasswordHash, jwtSecret)
 	if err != nil {
 		return nil, errors.New("failed to generate reset token")
@@ -811,7 +831,11 @@ func (s *UserService) ResetPassword(ctx context.Context, input dto.ResetPassword
 		return ErrInvalidResetToken
 	}
 
-	jwtSecret := utils.MustLoad().Jwt
+	config, err := utils.MustLoad()
+	if err != nil {
+		return ErrInvalidResetToken
+	}
+	jwtSecret := config.Jwt
 	_, err = reuse.VerifyResetToken(input.Token, jwtSecret, user.PasswordHash)
 	if err != nil {
 		return ErrInvalidResetToken

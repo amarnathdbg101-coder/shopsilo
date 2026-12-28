@@ -91,7 +91,7 @@ func GenerateFullDatabaseBackupDump(ctx context.Context, db *pgxpool.Pool) (*Dat
 
 	compressedBytes := gzBuf.Bytes()
 
-	cfg := MustLoad()
+	cfg,_ := MustLoad()
 	if cfg.Endpoint == "" || cfg.Bucket == "" {
 		return &DatabaseBackupMeta{
 			BackupID:       timestamp,
@@ -137,7 +137,7 @@ func GenerateFullDatabaseBackupDump(ctx context.Context, db *pgxpool.Pool) (*Dat
 
 // ListCloudR2Backups lists all available database backup files stored in Cloudflare R2
 func ListCloudR2Backups(ctx context.Context) ([]*DatabaseBackupMeta, error) {
-	cfg := MustLoad()
+	cfg, _ := MustLoad()
 	if cfg.Endpoint == "" || cfg.Bucket == "" {
 		return []*DatabaseBackupMeta{}, nil
 	}

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/cachex"
 )
 
 type AnalyticsService struct {
@@ -127,20 +129,15 @@ func (s *AnalyticsService) ExportCACSV(ctx context.Context, shopOwnerUserID, exp
 	return s.productRepo.ExportCACSV(ctx, shop.ID, exportType, fromDate, toDate)
 }
 
-type pulseCacheEntry struct {
-	payload   *dto.DukaanPulseResponse
-	expiresAt time.Time
-}
-
-var (
-	pulseCacheMu sync.RWMutex
-	pulseCache   = make(map[string]pulseCacheEntry)
-)
-
 const pulseCacheTTL = 2 * time.Minute
 
+var pulseCache = cachex.New[string, *dto.DukaanPulseResponse](
+	cachex.WithMaxEntries[string, *dto.DukaanPulseResponse](500),
+	cachex.WithDefaultTTL[string, *dto.DukaanPulseResponse](pulseCacheTTL),
+)
+
 // GetDukaanPulse returns a pre-digested, plain-language executive summary for the merchant dashboard
-// with a 2-minute per-shop cache and parallel SQL aggregation.
+// with a 2-minute per-shop cachex LRU cache and parallel SQL aggregation.
 func (s *AnalyticsService) GetDukaanPulse(ctx context.Context, shopOwnerUserID string) (*dto.DukaanPulseResponse, error) {
 	shop, err := s.shopRepo.FindByUserID(ctx, shopOwnerUserID)
 	if err != nil {
@@ -151,12 +148,9 @@ func (s *AnalyticsService) GetDukaanPulse(ctx context.Context, shopOwnerUserID s
 	}
 
 	now := utils.NowInContext(ctx)
-	pulseCacheMu.RLock()
-	if entry, ok := pulseCache[shop.ID]; ok && now.Before(entry.expiresAt) {
-		pulseCacheMu.RUnlock()
-		return entry.payload, nil
+	if cached, ok := pulseCache.Get(shop.ID); ok {
+		return cached, nil
 	}
-	pulseCacheMu.RUnlock()
 
 	var (
 		headline   *dto.PulseHeadline
@@ -189,20 +183,7 @@ func (s *AnalyticsService) GetDukaanPulse(ctx context.Context, shopOwnerUserID s
 	}
 
 	res := buildDukaanPulseResponse(headline, trend, ops, totalExp, now)
-
-	pulseCacheMu.Lock()
-	if len(pulseCache) > 500 {
-		for k, v := range pulseCache {
-			if now.After(v.expiresAt) {
-				delete(pulseCache, k)
-			}
-		}
-	}
-	pulseCache[shop.ID] = pulseCacheEntry{
-		payload:   res,
-		expiresAt: now.Add(pulseCacheTTL),
-	}
-	pulseCacheMu.Unlock()
+	pulseCache.Set(shop.ID, res, pulseCacheTTL)
 
 	return res, nil
 }
@@ -381,26 +362,20 @@ func minInt(a, b int) int {
 	return b
 }
 
-type advisorCacheEntry struct {
-	payload   *dto.BusinessAdvisorResponse
-	expiresAt time.Time
-}
-
-type seasonalCacheEntry struct {
-	hints     []dto.SeasonalHint
-	expiresAt time.Time
-}
-
-var (
-	advisorCacheMu  sync.RWMutex
-	advisorCache    = make(map[string]advisorCacheEntry)
-	seasonalCacheMu sync.RWMutex
-	seasonalCache   = make(map[string]seasonalCacheEntry)
-)
-
 const (
 	advisorCacheTTL  = 3 * time.Minute
 	seasonalCacheTTL = 15 * time.Minute
+)
+
+var (
+	advisorCache = cachex.New[string, *dto.BusinessAdvisorResponse](
+		cachex.WithMaxEntries[string, *dto.BusinessAdvisorResponse](500),
+		cachex.WithDefaultTTL[string, *dto.BusinessAdvisorResponse](advisorCacheTTL),
+	)
+	seasonalCache = cachex.New[string, []dto.SeasonalHint](
+		cachex.WithMaxEntries[string, []dto.SeasonalHint](500),
+		cachex.WithDefaultTTL[string, []dto.SeasonalHint](seasonalCacheTTL),
+	)
 )
 
 // InvalidateAnalyticsCache clears per-shop pulse and advisor caches immediately after mutations
@@ -409,13 +384,8 @@ func InvalidateAnalyticsCache(shopID string) {
 	if shopID == "" {
 		return
 	}
-	pulseCacheMu.Lock()
-	delete(pulseCache, shopID)
-	pulseCacheMu.Unlock()
-
-	advisorCacheMu.Lock()
-	delete(advisorCache, shopID)
-	advisorCacheMu.Unlock()
+	pulseCache.Delete(shopID)
+	advisorCache.Delete(shopID)
 
 	utils.InvalidateCachedPDFByPrefix(fmt.Sprintf("eod_pdf:%s:", shopID))
 }
@@ -432,21 +402,11 @@ func (s *AnalyticsService) GetBusinessAdvisor(ctx context.Context, shopOwnerUser
 	}
 
 	now := utils.NowInContext(ctx)
-	advisorCacheMu.RLock()
-	if entry, ok := advisorCache[shop.ID]; ok && now.Before(entry.expiresAt) {
-		advisorCacheMu.RUnlock()
-		return entry.payload, nil
+	if cached, ok := advisorCache.Get(shop.ID); ok {
+		return cached, nil
 	}
-	advisorCacheMu.RUnlock()
 
-	var cachedSeasonal []dto.SeasonalHint
-	seasonalHit := false
-	seasonalCacheMu.RLock()
-	if sEntry, ok := seasonalCache[shop.ID]; ok && now.Before(sEntry.expiresAt) {
-		cachedSeasonal = sEntry.hints
-		seasonalHit = true
-	}
-	seasonalCacheMu.RUnlock()
+	cachedSeasonal, seasonalHit := seasonalCache.Get(shop.ID)
 
 	var (
 		raw       []repository.AdvisorRawProduct
@@ -484,19 +444,7 @@ func (s *AnalyticsService) GetBusinessAdvisor(ctx context.Context, shopOwnerUser
 		return nil, statsErr
 	}
 	if !seasonalHit && hintsErr == nil {
-		seasonalCacheMu.Lock()
-		if len(seasonalCache) > 500 {
-			for k, v := range seasonalCache {
-				if now.After(v.expiresAt) {
-					delete(seasonalCache, k)
-				}
-			}
-		}
-		seasonalCache[shop.ID] = seasonalCacheEntry{
-			hints:     hints,
-			expiresAt: now.Add(seasonalCacheTTL),
-		}
-		seasonalCacheMu.Unlock()
+		seasonalCache.Set(shop.ID, hints, seasonalCacheTTL)
 	}
 
 	res := buildBusinessAdvisorResponse(raw, capital, now)
@@ -510,19 +458,7 @@ func (s *AnalyticsService) GetBusinessAdvisor(ctx context.Context, shopOwnerUser
 		res.ShrinkageAlerts = []dto.ShrinkageAlert{}
 	}
 
-	advisorCacheMu.Lock()
-	if len(advisorCache) > 500 {
-		for k, v := range advisorCache {
-			if now.After(v.expiresAt) {
-				delete(advisorCache, k)
-			}
-		}
-	}
-	advisorCache[shop.ID] = advisorCacheEntry{
-		payload:   res,
-		expiresAt: now.Add(advisorCacheTTL),
-	}
-	advisorCacheMu.Unlock()
+	advisorCache.Set(shop.ID, res, advisorCacheTTL)
 
 	return res, nil
 }

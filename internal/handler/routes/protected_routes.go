@@ -9,6 +9,11 @@ import (
 )
 
 func registerProtectedRoutes(r chi.Router, c *app.Container) {
+	config, err := utils.MustLoad()
+	if err != nil {
+		panic(err)
+	}
+
 	uc := c.Controllers.User
 	sc := c.Controllers.Shop
 	catc := c.Controllers.Category
@@ -31,7 +36,7 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 
 	// Protected routes (JWT authentication required)
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.JWTAuth(utils.MustLoad().Jwt))
+		r.Use(middleware.JWTAuth(config.Jwt))
 
 		// User profile actions
 		r.Get("/user/me", uc.GetProfile)                                                             // Both

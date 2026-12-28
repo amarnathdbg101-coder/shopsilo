@@ -31,7 +31,10 @@ func main() {
 		zap.Int("gomaxprocs", runtime.GOMAXPROCS(0)),
 	)
 
-	cfg := utils.MustLoad()
+	cfg, err := utils.MustLoad()
+	if err != nil {
+		logger.Fatal("configuration loading failed", zap.Error(err))
+	}
 
 	db, err := utils.ConnectDB(cfg.DBURL)
 	if err != nil {
@@ -61,7 +64,7 @@ func main() {
 	appContainer.StartWorkers(appCtx, &workerWG)
 
 	// 4. Server Start & Graceful Shutdown
-	server := servers.NewServer(utils.MustLoad().Port, router)
+	server := servers.NewServer(cfg.Port, router)
 	servers.StartServer(server, logger)
 	servers.GracefulShutdown(server, stopApp, logger, &workerWG)
 }

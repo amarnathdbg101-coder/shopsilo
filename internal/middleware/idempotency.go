@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/cachex"
 )
 
 type idempotencyCtxKey struct{}
@@ -16,14 +18,15 @@ type cachedResponse struct {
 	statusCode int
 	body       []byte
 	headers    http.Header
-	expiresAt  time.Time
 }
 
 var (
-	idempotencyMu    sync.RWMutex
-	idempotencyStore = make(map[string]cachedResponse)
-	inFlightMu       sync.Mutex
-	inFlightLocks    = make(map[string]*inFlightEntry)
+	idempotencyCache = cachex.New[string, cachedResponse](
+		cachex.WithMaxEntries[string, cachedResponse](5000),
+		cachex.WithDefaultTTL[string, cachedResponse](60*time.Second),
+	)
+	inFlightMu    sync.Mutex
+	inFlightLocks = make(map[string]*inFlightEntry)
 )
 
 type inFlightEntry struct {
@@ -51,24 +54,6 @@ func acquireKeyLock(key string) func() {
 		}
 		inFlightMu.Unlock()
 	}
-}
-
-func init() {
-	// Background garbage collector for expired idempotency records
-	go func() {
-		ticker := time.NewTicker(2 * time.Minute)
-		defer ticker.Stop()
-		for range ticker.C {
-			idempotencyMu.Lock()
-			now := time.Now()
-			for k, v := range idempotencyStore {
-				if now.After(v.expiresAt) {
-					delete(idempotencyStore, k)
-				}
-			}
-			idempotencyMu.Unlock()
-		}
-	}()
 }
 
 type responseRecorder struct {
@@ -127,12 +112,8 @@ func IdempotencyGuard(next http.Handler) http.Handler {
 		release := acquireKeyLock(compositeKey)
 		defer release()
 
-		// 1. Check if response is already cached for this idempotency key
-		idempotencyMu.RLock()
-		cached, exists := idempotencyStore[compositeKey]
-		idempotencyMu.RUnlock()
-
-		if exists && time.Now().Before(cached.expiresAt) {
+		// 1. Check if response is already cached for this idempotency key (via gox/cachex)
+		if cached, exists := idempotencyCache.Get(compositeKey); exists {
 			for k, values := range cached.headers {
 				for _, val := range values {
 					w.Header().Add(k, val)
@@ -153,27 +134,14 @@ func IdempotencyGuard(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), idempotencyAppliedKey, true))
 		next.ServeHTTP(rec, r)
 
-		// 3. Cache successful or client-error responses for 60 seconds (bounded to 5000 entries)
+		// 3. Cache successful or client-error responses for 60 seconds (bounded by cachex LRU)
 		if rec.statusCode < 500 {
 			bodyCopy := append([]byte(nil), rec.body.Bytes()...)
-			idempotencyMu.Lock()
-			if len(idempotencyStore) >= 5000 {
-				now := time.Now()
-				for k, v := range idempotencyStore {
-					if now.After(v.expiresAt) {
-						delete(idempotencyStore, k)
-					}
-				}
-			}
-			if len(idempotencyStore) < 5000 {
-				idempotencyStore[compositeKey] = cachedResponse{
-					statusCode: rec.statusCode,
-					body:       bodyCopy,
-					headers:    rec.Header().Clone(),
-					expiresAt:  time.Now().Add(60 * time.Second),
-				}
-			}
-			idempotencyMu.Unlock()
+			idempotencyCache.Set(compositeKey, cachedResponse{
+				statusCode: rec.statusCode,
+				body:       bodyCopy,
+				headers:    rec.Header().Clone(),
+			}, 60*time.Second)
 		}
 	})
 }

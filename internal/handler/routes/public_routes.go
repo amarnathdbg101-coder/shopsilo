@@ -9,6 +9,11 @@ import (
 )
 
 func registerPublicRoutes(r chi.Router, c *app.Container) {
+	cfg, err := utils.MustLoad()
+	if err != nil {
+		panic(err)
+	}
+
 	sc := c.Controllers.Shop
 	catc := c.Controllers.Category
 	pc := c.Controllers.Product
@@ -59,7 +64,7 @@ func registerPublicRoutes(r chi.Router, c *app.Container) {
 
 	// 🛍️ Customer Route Group (/api/v1/customer)
 	r.Route("/api/v1/customer", func(r chi.Router) {
-		r.Use(middleware.OptionalJWTAuth(utils.MustLoad().Jwt))
+		r.Use(middleware.OptionalJWTAuth(cfg.Jwt))
 
 		r.Get("/products/search/suggestions", pc.GetSearchSuggestions)
 		r.Get("/products", pc.ListCustomerProducts)
@@ -83,7 +88,7 @@ func registerPublicRoutes(r chi.Router, c *app.Container) {
 
 		// Customer Khata, Loyalty & Item Hold Reservations (JWT Required)
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.JWTAuth(utils.MustLoad().Jwt))
+			r.Use(middleware.JWTAuth(cfg.Jwt))
 			r.Get("/loyalty", loyc.GetUserLoyalty)
 			r.Post("/shops/{slug}/reviews", revc.AddOrUpdate)
 

@@ -1,9 +1,10 @@
 package reuse
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
 )
 
 type Response struct {
@@ -46,11 +47,9 @@ func SanitizeError(err string, status int) string {
 	return err
 }
 
-// JSON writes a JSON response with RFC 8259 charset header.
+// JSON writes a JSON response with RFC 8259 charset header via gox/httpx.
 func JSON(w http.ResponseWriter, status int, data interface{}) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(data)
+	httpx.WriteJSON(w, status, data)
 }
 
 func Success(w http.ResponseWriter, msg string, data interface{}) {

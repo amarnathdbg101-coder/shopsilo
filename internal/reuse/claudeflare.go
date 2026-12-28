@@ -65,7 +65,7 @@ var (
 // getCfg returns the singleton cached config — zero overhead after first call.
 func getCfg() utils.Config {
 	cfgOnce.Do(func() {
-		cachedCfg = utils.MustLoad()
+		cachedCfg,_ = utils.MustLoad()
 	})
 	return cachedCfg
 }

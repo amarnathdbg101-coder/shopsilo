@@ -7,42 +7,19 @@ import (
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/cachex"
 )
 
-type banCacheEntry struct {
-	banned    bool
-	expiresAt time.Time
-}
-
-var (
-	banCacheMu sync.RWMutex
-	banCache   = make(map[string]banCacheEntry)
+var banCache = cachex.New[string, bool](
+	cachex.WithMaxEntries[string, bool](50000),
+	cachex.WithDefaultTTL[string, bool](60*time.Second),
 )
 
-func init() {
-	// Background routine to prune expired cache records to prevent memory leak and CPU spikes
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		for range ticker.C {
-			banCacheMu.Lock()
-			now := time.Now()
-			for k, v := range banCache {
-				if now.After(v.expiresAt) {
-					delete(banCache, k)
-				}
-			}
-			banCacheMu.Unlock()
-		}
-	}()
-}
-
-// InvalidateBanCache clears cached blacklist lookups (called when admin updates blacklist)
+// InvalidateBanCache clears cached blacklist lookups (called when admin updates blacklist).
 func InvalidateBanCache() {
-	banCacheMu.Lock()
-	banCache = make(map[string]banCacheEntry)
-	banCacheMu.Unlock()
+	banCache.Clear()
 }
 
 func checkBannedCached(ctx context.Context, modRepo *repository.ModerationRepo, entityType, entityValue string) (bool, error) {
@@ -51,39 +28,9 @@ func checkBannedCached(ctx context.Context, modRepo *repository.ModerationRepo, 
 	}
 
 	key := entityType + ":" + entityValue
-	now := time.Now()
-
-	banCacheMu.RLock()
-	if entry, found := banCache[key]; found && now.Before(entry.expiresAt) {
-		banCacheMu.RUnlock()
-		return entry.banned, nil
-	}
-	banCacheMu.RUnlock()
-
-	banned, err := modRepo.IsEntityBanned(ctx, entityType, entityValue)
-	if err != nil {
-		return false, err
-	}
-
-	banCacheMu.Lock()
-	// Protect against unbounded memory growth under attack by pruning expired entries first
-	if len(banCache) > 50000 {
-		for k, v := range banCache {
-			if now.After(v.expiresAt) {
-				delete(banCache, k)
-			}
-		}
-		if len(banCache) > 25000 {
-			banCache = make(map[string]banCacheEntry) // Emergency reset
-		}
-	}
-	banCache[key] = banCacheEntry{
-		banned:    banned,
-		expiresAt: now.Add(60 * time.Second),
-	}
-	banCacheMu.Unlock()
-
-	return banned, nil
+	return banCache.GetOrLoad(ctx, key, 60*time.Second, func(loadCtx context.Context) (bool, error) {
+		return modRepo.IsEntityBanned(loadCtx, entityType, entityValue)
+	})
 }
 
 // ExtractClientIP obtains clean client IP address from proxy headers or remote address.

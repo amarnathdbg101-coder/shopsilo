@@ -34,7 +34,10 @@ func main() {
 	}
 
 	// Load DB config from .env
-	cfg := utils.MustLoad()
+	cfg, err := utils.MustLoad()
+	if err != nil {
+		log.Fatalf("❌ Failed to load configuration: %v", err)
+	}
 	db, err := utils.ConnectDB(cfg.DBURL)
 	if err != nil {
 		log.Fatalf("❌ Database connection failed: %v", err)

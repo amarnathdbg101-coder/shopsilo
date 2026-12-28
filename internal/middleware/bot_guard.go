@@ -8,8 +8,10 @@ import (
 	"shopMe/internal/reuse"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/cachex"
+	"github.com/amarnathdbg101-coder/gox/mwx"
 )
 
 type jailRecord struct {
@@ -18,9 +20,10 @@ type jailRecord struct {
 }
 
 var (
-	jailMu        sync.RWMutex
-	ipJailMap     = make(map[string]jailRecord)
-	stopJailPurge chan struct{}
+	ipJailCache = cachex.New[string, jailRecord](
+		cachex.WithMaxEntries[string, jailRecord](20000),
+		cachex.WithDefaultTTL[string, jailRecord](15*time.Minute),
+	)
 
 	// Pre-compiled WAF regular expressions for 0ms CPU overhead
 	sqliRegex      = regexp.MustCompile(`(?i)(union\s+(all\s+)?select|select\s+[\w\*\s,]+\s+from|insert\s+into|delete\s+from|drop\s+(table|database)|alter\s+table|;\s*--|--\s*$|/\*.*\*/|or\s+['"\d\w]+=['"\d\w]+|benchmark\s*\(|sleep\s*\()`)
@@ -28,81 +31,29 @@ var (
 	xssRegex       = regexp.MustCompile(`(?i)(<script|javascript:|onerror\s*=|onload\s*=|document\.cookie|<iframe|<svg)`)
 )
 
-func init() {
-	stopJailPurge = make(chan struct{})
-	// Background garbage collector to keep memory consumption near zero
-	go func() {
-		ticker := time.NewTicker(2 * time.Minute)
-		defer ticker.Stop()
+// PurgeExpiredJail is kept for compatibility; gox/cachex automatically evicts expired entries.
+func PurgeExpiredJail() {}
 
-		for {
-			select {
-			case <-ticker.C:
-				PurgeExpiredJail()
-			case <-stopJailPurge:
-				return
-			}
-		}
-	}()
-}
-
-// PurgeExpiredJail frees memory allocated to expired jail entries
-func PurgeExpiredJail() {
-	jailMu.Lock()
-	defer jailMu.Unlock()
-
-	now := time.Now()
-	for ip, entry := range ipJailMap {
-		if now.After(entry.expiresAt) {
-			delete(ipJailMap, ip)
-		}
-	}
-}
-
-// JailIP places an offending IP address in temporary quarantine
+// JailIP places an offending IP address in temporary quarantine using gox/cachex.
 func JailIP(ip string, duration time.Duration, reason string) {
 	if ip == "" || ip == "127.0.0.1" || ip == "::1" {
 		return
 	}
 
-	jailMu.Lock()
-	defer jailMu.Unlock()
-
-	// Guard against memory exhaustion under distributed flood attacks
-	if len(ipJailMap) > 20000 {
-		now := time.Now()
-		for k, v := range ipJailMap {
-			if now.After(v.expiresAt) {
-				delete(ipJailMap, k)
-			}
-		}
-		if len(ipJailMap) > 10000 {
-			ipJailMap = make(map[string]jailRecord) // Emergency fallback reset
-		}
-	}
-
-	ipJailMap[ip] = jailRecord{
+	ipJailCache.Set(ip, jailRecord{
 		reason:    reason,
 		expiresAt: time.Now().Add(duration),
-	}
+	}, duration)
 }
 
-// IsIPJailed checks whether an IP is quarantined and returns remaining duration
+// IsIPJailed checks whether an IP is quarantined and returns remaining duration.
 func IsIPJailed(ip string) (bool, string, int64) {
-	jailMu.RLock()
-	defer jailMu.RUnlock()
-
-	rec, exists := ipJailMap[ip]
+	rec, exists := ipJailCache.Get(ip)
 	if !exists {
 		return false, "", 0
 	}
 
-	now := time.Now()
-	if now.After(rec.expiresAt) {
-		return false, "", 0
-	}
-
-	remainingSeconds := int64(rec.expiresAt.Sub(now).Seconds())
+	remainingSeconds := int64(time.Until(rec.expiresAt).Seconds())
 	if remainingSeconds < 0 {
 		remainingSeconds = 0
 	}
@@ -110,11 +61,9 @@ func IsIPJailed(ip string) (bool, string, int64) {
 	return true, rec.reason, remainingSeconds
 }
 
-// ClearIPJail manually unjails an IP (useful for testing or administrative unbans)
+// ClearIPJail manually unjails an IP (useful for testing or administrative unbans).
 func ClearIPJail(ip string) {
-	jailMu.Lock()
-	delete(ipJailMap, ip)
-	jailMu.Unlock()
+	ipJailCache.Delete(ip)
 }
 
 // Known malicious scanner User-Agent signatures
@@ -250,20 +199,30 @@ func ValidateHoneypot(honeypotVal string, ip string) bool {
 
 // BodySizeGuard enforces maximum incoming request body size to block memory starvation attacks
 func BodySizeGuard(defaultLimit int64) func(http.Handler) http.Handler {
+	defaultLimiter := mwx.MaxBodyBytes(defaultLimit)
+	multipartLimiter := mwx.MaxBodyBytes(120 << 20) // 120MB limit for multipart uploads (up to 10 raw HD camera images)
+
 	return func(next http.Handler) http.Handler {
+		defaultNext := defaultLimiter(next)
+		multipartNext := multipartLimiter(next)
+
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			maxBytes := defaultLimit
 			contentType := strings.ToLower(r.Header.Get("Content-Type"))
-			if strings.HasPrefix(contentType, "multipart/form-data") {
-				maxBytes = 120 << 20 // 120MB limit for multipart uploads (up to 10 raw HD camera images)
+			isMultipart := strings.HasPrefix(contentType, "multipart/form-data")
+			maxBytes := defaultLimit
+			if isMultipart {
+				maxBytes = 120 << 20
 			}
 
 			if r.ContentLength > maxBytes && maxBytes > 0 {
 				reuse.Error(w, http.StatusRequestEntityTooLarge, "Request payload exceeds maximum allowed size.")
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-			next.ServeHTTP(w, r)
+			if isMultipart {
+				multipartNext.ServeHTTP(w, r)
+				return
+			}
+			defaultNext.ServeHTTP(w, r)
 		})
 	}
 }

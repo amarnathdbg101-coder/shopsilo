@@ -17,7 +17,10 @@ func main() {
 		return
 	}
 
-	cfg := utils.MustLoad()
+	cfg, err := utils.MustLoad()
+	if err != nil {
+		log.Fatalf("failed to load configuration: %v", err)
+	}
 	db, err := utils.ConnectDB(cfg.DBURL)
 	if err != nil {
 		log.Fatalf("database connection failed: %v", err)

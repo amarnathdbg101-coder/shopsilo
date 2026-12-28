@@ -56,6 +56,11 @@ func registerPOSAndOpsRoutes(sub chi.Router, c *app.Container) {
 }
 
 func registerMerchantRoutes(r chi.Router, c *app.Container) {
+	cfg, err := utils.MustLoad()
+	if err != nil {
+		panic(err)
+	}
+
 	sc := c.Controllers.Shop
 	catc := c.Controllers.Category
 	pc := c.Controllers.Product
@@ -74,7 +79,7 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 
 	// 🏪 Merchant / Shop Owner Route Group (/api/v1/merchant)
 	r.Route("/api/v1/merchant", func(r chi.Router) {
-		r.Use(middleware.JWTAuth(utils.MustLoad().Jwt))
+		r.Use(middleware.JWTAuth(cfg.Jwt))
 		r.Use(middleware.RequireRole("merchant", "shop_owner", "staff", "admin"))
 
 		r.Get("/products", pc.ListMerchantProducts)
@@ -204,7 +209,7 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 
 	// 🌐 Direct /api Aliases for POS, Drawer, Claims, Batches, Khata & Scan-Go
 	r.Route("/api", func(r chi.Router) {
-		r.Use(middleware.JWTAuth(utils.MustLoad().Jwt))
+		r.Use(middleware.JWTAuth(cfg.Jwt))
 		registerPOSAndOpsRoutes(r, c)
 	})
 }

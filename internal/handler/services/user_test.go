@@ -19,7 +19,11 @@ func TestRegisterSecurityValidations(t *testing.T) {
 	_ = os.Setenv("R2_SECRET_KEY", "secret")
 	_ = os.Setenv("R2_ENDPOINT", "endpoint")
 
-	jwtSecret := utils.MustLoad().Jwt
+	config, err := utils.MustLoad()
+	if err != nil {
+		t.Fatalf("failed to load config: %v", err)
+	}
+	jwtSecret := config.Jwt
 	service := NewUserService(nil)
 
 	t.Run("Rejects Invalid Phone Format", func(t *testing.T) {
@@ -85,7 +89,11 @@ func TestGoogleLoginFlow(t *testing.T) {
 	_ = os.Setenv("R2_SECRET_KEY", "secret")
 	_ = os.Setenv("R2_ENDPOINT", "endpoint")
 
-	jwtSecret := utils.MustLoad().Jwt
+	config, err := utils.MustLoad()
+	if err != nil {
+		t.Fatalf("failed to load config: %v", err)
+	}
+	jwtSecret := config.Jwt
 	service := NewUserService(nil)
 
 	t.Run("Rejects Empty Google ID Token", func(t *testing.T) {

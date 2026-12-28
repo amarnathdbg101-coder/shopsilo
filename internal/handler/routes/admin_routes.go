@@ -15,10 +15,14 @@ func registerAdminRoutes(r chi.Router, c *app.Container) {
 	telc := c.Controllers.Telemetry
 	mcc := c.Controllers.MasterCatalog
 	backupc := c.Controllers.Backup
+	config, err := utils.MustLoad()
+	if err != nil {
+		panic(err)
+	}
 
 	// Admin protected routes (Role: admin required)
 	r.Route("/admin", func(r chi.Router) {
-		r.Use(middleware.JWTAuth(utils.MustLoad().Jwt))
+		r.Use(middleware.JWTAuth(config.Jwt))
 		r.Use(middleware.RequireRole("admin"))
 
 		r.Get("/stats", modc.GetStats)                            // Admin

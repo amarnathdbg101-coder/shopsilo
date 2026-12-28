@@ -482,7 +482,7 @@ type GeminiMerchantAssistantModel struct {
 
 func NewGeminiMerchantAssistantModel(keys []string) MerchantAssistantModel {
 	if len(keys) == 0 {
-		config := utils.MustLoad()
+		config, _ := utils.MustLoad()
 		keys = config.GeminiAPIKeys
 	}
 	return &GeminiMerchantAssistantModel{

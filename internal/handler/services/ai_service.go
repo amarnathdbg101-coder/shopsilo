@@ -42,7 +42,11 @@ type AIService struct {
 }
 
 func NewAIService(shopRepo *repository.ShopRepo) *AIService {
-	keys := utils.MustLoad().GeminiAPIKeys
+	config, err := utils.MustLoad()
+	if err != nil {
+		zap.L().Warn("AIService: failed to load configuration", zap.Error(err))
+	}
+	keys := config.GeminiAPIKeys
 	if len(keys) == 0 {
 		fallbackKey := envx.Get("GEMINI_API_KEY", "")
 		if fallbackKey != "" {
