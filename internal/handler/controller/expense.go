@@ -2,17 +2,17 @@
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strconv"
-	"strings"
-	"time"
 )
 
 type ExpenseController struct {
@@ -33,13 +33,8 @@ func (c *ExpenseController) CreateExpense(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var input dto.CreateExpenseRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.CreateExpenseRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -65,19 +60,10 @@ func (c *ExpenseController) ListExpenses(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	yearStr := r.URL.Query().Get("year")
-	monthStr := r.URL.Query().Get("month")
-	category := r.URL.Query().Get("category")
-
-	year, _ := strconv.Atoi(yearStr)
-	month, _ := strconv.Atoi(monthStr)
-
-	if year <= 0 {
-		year = time.Now().Year()
-	}
-	if month <= 0 {
-		month = int(time.Now().Month())
-	}
+	now := time.Now()
+	year := httpx.QueryInt(r, "year", now.Year())
+	month := httpx.QueryInt(r, "month", int(now.Month()))
+	category := httpx.QueryString(r, "category", "")
 
 	expenses, err := c.service.ListExpenses(r.Context(), claims.UserID, year, month, category)
 	if err != nil {
@@ -100,7 +86,7 @@ func (c *ExpenseController) DeleteExpense(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	expenseID := strings.TrimSpace(r.PathValue("id"))
+	expenseID := httpx.PathVar(r, "id")
 	if expenseID == "" {
 		reuse.Error(w, http.StatusBadRequest, "expense id is required")
 		return

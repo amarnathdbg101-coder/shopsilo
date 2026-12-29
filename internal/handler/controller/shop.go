@@ -1,4 +1,3 @@
-// Package controller handler http work.
 package controller
 
 import (
@@ -7,13 +6,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strconv"
-	"strings"
 )
 
 type ShopController struct {
@@ -34,9 +36,9 @@ func (c *ShopController) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input dto.CreateShopRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.CreateShopRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -116,9 +118,9 @@ func (c *ShopController) UpdateMyShop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input dto.UpdateShopRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.UpdateShopRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 

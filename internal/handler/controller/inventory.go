@@ -1,4 +1,3 @@
-// Package controller handles http work.
 package controller
 
 import (
@@ -6,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strings"
-	"time"
 )
 
 type InventoryController struct {
@@ -32,13 +34,8 @@ func (c *InventoryController) AdjustStock(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var input dto.AdjustStockRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.AdjustStockRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -85,7 +82,7 @@ func (c *InventoryController) DismissStockAlert(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	productID := r.PathValue("id")
+	productID := httpx.PathVar(r, "id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -112,9 +109,9 @@ func (c *InventoryController) GenerateCustomProcurementPDF(w http.ResponseWriter
 		return
 	}
 
-	var req dto.CreateProcurementPDFRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid procurement PDF request")
+	req, err := httpx.BindAndValidateJSON[dto.CreateProcurementPDFRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if len(req.Items) == 0 {
@@ -174,7 +171,7 @@ func (c *InventoryController) GetSupplierReorderWhatsApp(w http.ResponseWriter, 
 		return
 	}
 
-	supplierPhone := r.URL.Query().Get("supplier_phone")
+	supplierPhone := httpx.QueryString(r, "supplier_phone", "")
 	res, err := c.service.GenerateSupplierReorderWhatsApp(r.Context(), claims.UserID, supplierPhone)
 	if err != nil {
 		if errors.Is(err, services.ErrShopNotFound) {

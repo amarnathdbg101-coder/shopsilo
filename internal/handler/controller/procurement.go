@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strings"
 )
 
 type ProcurementController struct {
@@ -50,14 +53,9 @@ func (c *ProcurementController) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req dto.CreateProcurementItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if strings.TrimSpace(req.Name) == "" {
-		reuse.Error(w, http.StatusBadRequest, "item name is required")
+	req, err := httpx.BindAndValidateJSON[dto.CreateProcurementItemRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -82,9 +80,9 @@ func (c *ProcurementController) CreateBatch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	var req dto.BatchCreateProcurementRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	req, err := httpx.BindAndValidateJSON[dto.BatchCreateProcurementRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -114,15 +112,15 @@ func (c *ProcurementController) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimSpace(r.PathValue("id"))
+	id := httpx.PathVar(r, "id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "item id is required")
 		return
 	}
 
-	var req dto.UpdateProcurementItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	req, err := httpx.BindAndValidateJSON[dto.UpdateProcurementItemRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -151,7 +149,7 @@ func (c *ProcurementController) Toggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimSpace(r.PathValue("id"))
+	id := httpx.PathVar(r, "id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "item id is required")
 		return
@@ -178,7 +176,7 @@ func (c *ProcurementController) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimSpace(r.PathValue("id"))
+	id := httpx.PathVar(r, "id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "item id is required")
 		return

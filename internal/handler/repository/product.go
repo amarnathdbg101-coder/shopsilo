@@ -3,12 +3,10 @@ package repository
 
 import (
 	"context"
-	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"math/rand"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/utils"
@@ -16,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/idx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,28 +22,9 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// generateUUIDv4 generates an RFC 4122 version 4 UUID for ultra-fast bulk product & inventory ingestion.
+// generateUUIDv4 generates an RFC 4122 version 4 UUID via gox/idx for ultra-fast bulk ingestion.
 func generateUUIDv4() string {
-	var b [16]byte
-	_, err := crand.Read(b[:])
-	if err != nil {
-		return fmt.Sprintf("%08x-%04x-4%03x-%04x-%012x",
-			time.Now().UnixNano()&0xffffffff,
-			rand.Int31n(0xffff),
-			rand.Int31n(0x0fff),
-			0x8000|(rand.Int31n(0x3fff)),
-			rand.Int63n(0xffffffffffff),
-		)
-	}
-	b[6] = (b[6] & 0x0f) | 0x40 // Version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // Variant 10
-	return fmt.Sprintf("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-		b[0], b[1], b[2], b[3],
-		b[4], b[5],
-		b[6], b[7],
-		b[8], b[9],
-		b[10], b[11], b[12], b[13], b[14], b[15],
-	)
+	return idx.UUIDv4()
 }
 
 var (

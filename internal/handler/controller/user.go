@@ -1,18 +1,19 @@
-// Package controller handler http work.
 package controller
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+	"github.com/amarnathdbg101-coder/gox/pagex"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
 	"shopMe/internal/utils"
-	"strconv"
-	"strings"
 )
 
 type UserController struct {
@@ -26,9 +27,9 @@ func NewUserController(service *services.UserService) *UserController {
 }
 
 func (c *UserController) SendRegistrationOTP(w http.ResponseWriter, r *http.Request) {
-	var input dto.SendPhoneOTPRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.SendPhoneOTPRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -69,9 +70,9 @@ func (c *UserController) SendRegistrationOTP(w http.ResponseWriter, r *http.Requ
 }
 
 func (c *UserController) VerifyRegistrationOTP(w http.ResponseWriter, r *http.Request) {
-	var input dto.VerifyPhoneOTPRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.VerifyPhoneOTPRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -102,9 +103,9 @@ func (c *UserController) VerifyRegistrationOTP(w http.ResponseWriter, r *http.Re
 }
 
 func (c *UserController) Register(w http.ResponseWriter, r *http.Request) {
-	var input dto.UserRegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.UserRegisterRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -144,9 +145,9 @@ func (c *UserController) Register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *UserController) Login(w http.ResponseWriter, r *http.Request) {
-	var input dto.UserLoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.UserLoginRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -183,9 +184,9 @@ func (c *UserController) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *UserController) GoogleLogin(w http.ResponseWriter, r *http.Request) {
-	var input dto.GoogleLoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.GoogleLoginRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -229,9 +230,9 @@ func (c *UserController) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *UserController) RefreshToken(w http.ResponseWriter, r *http.Request) {
-	var input dto.RefreshTokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.RefreshTokenRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -255,9 +256,9 @@ func (c *UserController) RefreshToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *UserController) ForgotPassword(w http.ResponseWriter, r *http.Request) {
-	var input dto.ForgotPasswordRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.ForgotPasswordRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -281,9 +282,9 @@ func (c *UserController) ForgotPassword(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *UserController) ResetPassword(w http.ResponseWriter, r *http.Request) {
-	var input dto.ResetPasswordRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.ResetPasswordRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -297,7 +298,7 @@ func (c *UserController) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := c.service.ResetPassword(r.Context(), input)
+	err = c.service.ResetPassword(r.Context(), input)
 	if err != nil {
 		if errors.Is(err, services.ErrInvalidResetToken) {
 			reuse.Error(w, http.StatusBadRequest, err.Error())
@@ -372,9 +373,9 @@ func (c *UserController) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input dto.UpdateUserProfileRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+	input, err := httpx.BindJSON[dto.UpdateUserProfileRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -407,17 +408,16 @@ func (c *UserController) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 // AdminListUsers lists all users with role filter and search (Admin)
 func (c *UserController) AdminListUsers(w http.ResponseWriter, r *http.Request) {
-	role := r.URL.Query().Get("role")
-	search := r.URL.Query().Get("q")
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	role := httpx.QueryString(r, "role", "")
+	search := httpx.QueryString(r, "q", "")
+	p := pagex.Parse(r, 20, 100)
 
 	if c.service == nil {
 		reuse.Error(w, http.StatusBadRequest, "service uninitialized")
 		return
 	}
 
-	users, total, err := c.service.ListUsersForAdmin(r.Context(), role, search, page, limit)
+	users, total, err := c.service.ListUsersForAdmin(r.Context(), role, search, p.Page, p.Limit)
 	if err != nil {
 		reuse.Error(w, http.StatusInternalServerError, err.Error())
 		return
@@ -431,19 +431,20 @@ func (c *UserController) AdminListUsers(w http.ResponseWriter, r *http.Request) 
 
 // AdminUpdateUserStatus activates, suspends or changes role of a user (Admin)
 func (c *UserController) AdminUpdateUserStatus(w http.ResponseWriter, r *http.Request) {
-	userID := r.PathValue("id")
+	userID := httpx.PathVar(r, "id")
 	if userID == "" {
 		reuse.Error(w, http.StatusBadRequest, "user id is required")
 		return
 	}
 
-	input, ok := reuse.DecodeAndValidate[dto.AdminUpdateUserStatusRequest](w, r)
-	if !ok {
+	input, err := httpx.BindJSON[dto.AdminUpdateUserStatusRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	if c.service == nil {
-		reuse.Error(w, http.StatusBadRequest, "service uninitialized")
+	if err := reuse.ValidateStruct(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 

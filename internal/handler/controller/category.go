@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strings"
 )
 
 type CategoryController struct {
@@ -22,7 +25,7 @@ func NewCategoryController(service *services.CategoryService) *CategoryControlle
 
 // List handles returning all categories (Public, optional ?shop_id= or ?shop_slug=)
 func (c *CategoryController) List(w http.ResponseWriter, r *http.Request) {
-	shopID := strings.TrimSpace(r.URL.Query().Get("shop_id"))
+	shopID := httpx.QueryString(r, "shop_id", "")
 	if shopID != "" {
 		categories, err := c.service.ListShopCategoriesByShopID(r.Context(), shopID)
 		if err == nil {
@@ -51,13 +54,8 @@ func (c *CategoryController) AdminList(w http.ResponseWriter, r *http.Request) {
 
 // AdminCreate handles creating a category (Admin)
 func (c *CategoryController) AdminCreate(w http.ResponseWriter, r *http.Request) {
-	var input dto.CreateCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.CreateCategoryRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -79,13 +77,8 @@ func (c *CategoryController) AdminUpdate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var input dto.UpdateCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.UpdateCategoryRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -109,7 +102,7 @@ func (c *CategoryController) AdminUpdate(w http.ResponseWriter, r *http.Request)
 
 // AdminDelete handles deleting a category (Admin)
 func (c *CategoryController) AdminDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := httpx.PathVar(r, "id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "category id is required")
 		return
@@ -156,13 +149,8 @@ func (c *CategoryController) CreateShopCategory(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	var input dto.CreateCategoryRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.CreateCategoryRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

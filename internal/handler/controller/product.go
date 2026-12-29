@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/amarnathdbg101-coder/gox/httpx"
+	"github.com/amarnathdbg101-coder/gox/pagex"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
@@ -43,13 +46,8 @@ func (c *ProductController) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input dto.CreateProductRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.CreateProductRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -83,19 +81,14 @@ func (c *ProductController) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	productID := r.PathValue("id")
+	productID := httpx.PathVar(r, "id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
 	}
 
-	var input dto.UpdateProductRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
+	input, err := httpx.BindAndValidateJSON[dto.UpdateProductRequest](r, 1024*1024)
+	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -129,7 +122,7 @@ func (c *ProductController) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	productID := r.PathValue("id")
+	productID := httpx.PathVar(r, "id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -400,7 +393,7 @@ func (c *ProductController) ListMyShopProducts(w http.ResponseWriter, r *http.Re
 
 // ListByShop handles retrieving all products for a specific shop by slug (Public)
 func (c *ProductController) ListByShop(w http.ResponseWriter, r *http.Request) {
-	slug := r.PathValue("slug")
+	slug := httpx.PathVar(r, "slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -416,33 +409,17 @@ func (c *ProductController) ListByShop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	p := pagex.Parse(r, 20, 100)
 	query := r.URL.Query()
-	page, _ := strconv.Atoi(query.Get("page"))
-	if page < 1 {
-		page = 1
-	}
-	limit, _ := strconv.Atoi(query.Get("limit"))
-	if limit < 1 {
-		limit = 20
-	} else if limit > 100 {
-		limit = 100
-	}
 
-	search := query.Get("q")
-	if search == "" {
-		search = query.Get("search")
-	}
-
+	search := httpx.QueryString(r, "q", httpx.QueryString(r, "search", ""))
 	minPrice, _ := strconv.ParseFloat(query.Get("min_price"), 64)
 	maxPrice, _ := strconv.ParseFloat(query.Get("max_price"), 64)
-	sortBy := query.Get("sort_by")
-	if sortBy == "" {
-		sortBy = query.Get("sort")
-	}
+	sortBy := httpx.QueryString(r, "sort_by", httpx.QueryString(r, "sort", ""))
 
-	barcode := strings.TrimSpace(query.Get("barcode"))
-	size := strings.TrimSpace(query.Get("size"))
-	color := strings.TrimSpace(query.Get("color"))
+	barcode := httpx.QueryString(r, "barcode", "")
+	size := httpx.QueryString(r, "size", "")
+	color := httpx.QueryString(r, "color", "")
 	filter := dto.ProductFilter{
 		ShopID:  shop.ID,
 		Barcode: barcode,
@@ -456,8 +433,8 @@ func (c *ProductController) ListByShop(w http.ResponseWriter, r *http.Request) {
 		MinPrice: minPrice,
 		MaxPrice: maxPrice,
 		SortBy:   sortBy,
-		Page:     page,
-		Limit:    limit,
+		Page:     p.Page,
+		Limit:    p.Limit,
 		Size:     size,
 		Color:    color,
 	}

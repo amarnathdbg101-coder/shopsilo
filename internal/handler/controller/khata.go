@@ -5,14 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go.uber.org/zap"
 	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+	"github.com/amarnathdbg101-coder/gox/pagex"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strconv"
-	"strings"
+
+	"go.uber.org/zap"
 )
 
 type KhataController struct {
@@ -32,10 +37,12 @@ func (c *KhataController) RecordCredit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input dto.RecordCreditTransactionRequest
-	if !reuse.BindJSON(w, r, &input) {
+	input, err := httpx.BindAndValidateJSON[dto.RecordCreditTransactionRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
 	if strings.TrimSpace(input.ClientTxID) == "" {
 		input.ClientTxID = strings.TrimSpace(r.Header.Get("X-Idempotency-Key"))
 	}
@@ -57,16 +64,18 @@ func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
+	customerMobile := httpx.PathVar(r, "mobile")
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
 	}
 
-	var input dto.RecordPaymentRequest
-	if !reuse.BindJSON(w, r, &input) {
+	input, err := httpx.BindAndValidateJSON[dto.RecordPaymentRequest](r, 1024*1024)
+	if err != nil {
+		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
 	if strings.TrimSpace(input.ClientTxID) == "" {
 		input.ClientTxID = strings.TrimSpace(r.Header.Get("X-Idempotency-Key"))
 	}
@@ -88,12 +97,11 @@ func (c *KhataController) ListCustomers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	search := r.URL.Query().Get("search")
-	onlyWithBalance := r.URL.Query().Get("only_balance") == "true"
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	p := pagex.Parse(r, 20, 100)
+	search := httpx.QueryString(r, "search", "")
+	onlyWithBalance := httpx.QueryBool(r, "only_balance", false)
 
-	customers, err := c.service.ListCustomers(r.Context(), claims.UserID, search, onlyWithBalance, limit, offset)
+	customers, err := c.service.ListCustomers(r.Context(), claims.UserID, search, onlyWithBalance, p.Limit, p.Offset)
 	if err != nil {
 		writeServiceError(w, err, http.StatusInternalServerError)
 		return

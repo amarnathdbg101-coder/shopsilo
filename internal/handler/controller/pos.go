@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/amarnathdbg101-coder/gox/httpx"
+
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-	"strconv"
-	"strings"
 )
 
 type POSController struct {
@@ -33,14 +36,13 @@ func (c *POSController) CreateSale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input dto.CreatePOSSaleRequest
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := reuse.ValidateStruct(&input); err != nil {
-		reuse.Error(w, http.StatusBadRequest, err.Error())
+	input, err := httpx.BindAndValidateJSON[dto.CreatePOSSaleRequest](r, 1024*1024)
+	if err != nil || len(input.Items) == 0 {
+		if err != nil {
+			reuse.Error(w, http.StatusBadRequest, err.Error())
+		} else {
+			reuse.Error(w, http.StatusBadRequest, "items cannot be empty")
+		}
 		return
 	}
 
@@ -163,7 +165,7 @@ func (c *POSController) GetCustomerCreditCheck(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	phone := r.URL.Query().Get("phone")
+	phone := httpx.QueryString(r, "phone", "")
 	if phone == "" {
 		reuse.Error(w, http.StatusBadRequest, "phone parameter is required")
 		return
@@ -190,8 +192,8 @@ func (c *POSController) ScanBarcode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sku := r.PathValue("sku")
-	if strings.TrimSpace(sku) == "" {
+	sku := httpx.PathVar(r, "sku")
+	if sku == "" {
 		reuse.Error(w, http.StatusBadRequest, "barcode / SKU is required")
 		return
 	}
@@ -217,9 +219,8 @@ func (c *POSController) ShareBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	billNumber := r.PathValue("bill_number")
-	billNumber = strings.TrimSuffix(billNumber, ".pdf")
-	if strings.TrimSpace(billNumber) == "" {
+	billNumber := strings.TrimSuffix(httpx.PathVar(r, "bill_number"), ".pdf")
+	if billNumber == "" {
 		reuse.Error(w, http.StatusBadRequest, "bill number is required")
 		return
 	}
