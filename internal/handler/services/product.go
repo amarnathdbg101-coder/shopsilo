@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"github.com/amarnathdbg101-coder/gox/docx"
 	"github.com/xuri/excelize/v2"
 	"io"
 	"math"
@@ -1550,50 +1551,28 @@ func (s *ProductService) BulkImportProductsFromJSON(ctx context.Context, userID 
 	return s.productRepo.BulkImportProducts(ctx, shop.ID, items, updateExisting)
 }
 
-// GenerateCSVImportTemplate returns a ready-to-use sample CSV template for shopkeepers.
+// GenerateCSVImportTemplate returns a ready-to-use UTF-8 BOM sample CSV template via gox/docx.
 func (s *ProductService) GenerateCSVImportTemplate() []byte {
-	template := `Name,SKU,Price,CostPrice,ComparePrice,StockQuantity,MinStock,Category,Unit,Description
-Aashirvaad Shuddh Chakki Atta 5kg,ATT-5KG,245.00,210.00,270.00,50,5,Atta & Flour,kg,5kg Whole Wheat Flour Pack
-Fortune Sunlite Refined Oil 1L,OIL-1L,135.00,115.00,150.00,40,5,Oils & Ghee,L,1 Liter Pouch
-Tata Salt Iodized 1kg,SALT-1KG,28.00,22.00,30.00,100,10,Masalas & Spices,kg,1kg Vacuum Evaporated Iodized Salt
-Dettol Original Soap 125g,DET-125G,55.00,45.00,60.00,60,8,Personal Care,pcs,Antiseptic Bathing Bar
-Maggi 2-Minute Masala Noodles 70g,MAG-70G,14.00,11.50,15.00,120,15,Snacks & Instant,pack,Instant Noodles Pack
-`
-	return []byte(template)
+	c := docx.NewCSV(true).SetFormulaProtection(true)
+	_ = c.WriteHeader("Name", "SKU", "Price", "CostPrice", "ComparePrice", "StockQuantity", "MinStock", "Category", "Unit", "Description")
+	_ = c.WriteRows([][]any{
+		{"Aashirvaad Shuddh Chakki Atta 5kg", "ATT-5KG", 245.00, 210.00, 270.00, 50, 5, "Atta & Flour", "kg", "5kg Whole Wheat Flour Pack"},
+		{"Fortune Sunlite Refined Oil 1L", "OIL-1L", 135.00, 115.00, 150.00, 40, 5, "Oils & Ghee", "L", "1 Liter Pouch"},
+		{"Tata Salt Iodized 1kg", "SALT-1KG", 28.00, 22.00, 30.00, 100, 10, "Masalas & Spices", "kg", "1kg Vacuum Evaporated Iodized Salt"},
+		{"Dettol Original Soap 125g", "DET-125G", 55.00, 45.00, 60.00, 60, 8, "Personal Care", "pcs", "Antiseptic Bathing Bar"},
+		{"Maggi 2-Minute Masala Noodles 70g", "MAG-70G", 14.00, 11.50, 15.00, 120, 15, "Snacks & Instant", "pack", "Instant Noodles Pack"},
+	})
+	return c.Bytes()
 }
 
-// GenerateExcelImportTemplate creates a professionally formatted sample Excel spreadsheet.
+// GenerateExcelImportTemplate creates a professionally formatted sample Excel spreadsheet using gox/docx.
 func (s *ProductService) GenerateExcelImportTemplate() ([]byte, error) {
-	f := excelize.NewFile()
-	defer f.Close()
-
-	sheet := "Products"
-	f.SetSheetName("Sheet1", sheet)
-
-	headers := []string{
-		"Product Name *", "SKU / Barcode", "Selling Price (₹) *", "Cost Price (₹)",
-		"MRP / Compare Price (₹)", "Stock Quantity", "Min Stock Alert", "Category", "Unit", "Description",
-	}
-
-	// Write header row
-	for colIdx, h := range headers {
-		cell, _ := excelize.CoordinatesToCellName(colIdx+1, 1)
-		_ = f.SetCellValue(sheet, cell, h)
-	}
-
-	// Style header
-	headerStyle, err := f.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Color: "#FFFFFF", Size: 11},
-		Fill:      excelize.Fill{Type: "pattern", Color: []string{"#2563EB"}, Pattern: 1},
-		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
-	})
-	if err == nil {
-		_ = f.SetRowStyle(sheet, 1, 1, headerStyle)
-	}
-	_ = f.SetRowHeight(sheet, 1, 26)
-
-	// Sample rows
-	sampleData := [][]interface{}{
+	const sheet = "Products"
+	rows := [][]any{
+		{
+			"Product Name *", "SKU / Barcode", "Selling Price (₹) *", "Cost Price (₹)",
+			"MRP / Compare Price (₹)", "Stock Quantity", "Min Stock Alert", "Category", "Unit", "Description",
+		},
 		{"Aashirvaad Shuddh Chakki Atta 5kg", "ATT-5KG", 245.00, 210.00, 270.00, 50, 5, "Atta & Flour", "kg", "5kg Whole Wheat Flour Pack"},
 		{"Fortune Sunlite Refined Oil 1L", "OIL-1L", 135.00, 115.00, 150.00, 40, 5, "Oils & Ghee", "L", "1 Liter Pouch"},
 		{"Tata Salt Iodized 1kg", "SALT-1KG", 28.00, 22.00, 30.00, 100, 10, "Masalas & Spices", "kg", "1kg Vacuum Evaporated Iodized Salt"},
@@ -1601,27 +1580,10 @@ func (s *ProductService) GenerateExcelImportTemplate() ([]byte, error) {
 		{"Maggi 2-Minute Masala Noodles 70g", "MAG-70G", 14.00, 11.50, 15.00, 120, 15, "Snacks & Instant", "pack", "Instant Noodles Pack"},
 	}
 
-	for rowIdx, rowData := range sampleData {
-		rNum := rowIdx + 2
-		for colIdx, val := range rowData {
-			cell, _ := excelize.CoordinatesToCellName(colIdx+1, rNum)
-			_ = f.SetCellValue(sheet, cell, val)
-		}
-		_ = f.SetRowHeight(sheet, rNum, 20)
-	}
+	wb := docx.NewXLSX()
+	wb.AddTypedSheet(sheet, rows)
+	wb.SetFreezeHeader(sheet, true)
+	wb.SetColumnWidths(sheet, []float64{36, 18, 18, 16, 22, 16, 16, 20, 12, 36})
 
-	// Set column widths
-	colWidths := map[string]float64{
-		"A": 36, "B": 18, "C": 18, "D": 16, "E": 22,
-		"F": 16, "G": 16, "H": 20, "I": 12, "J": 36,
-	}
-	for col, width := range colWidths {
-		_ = f.SetColWidth(sheet, col, col, width)
-	}
-
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return wb.Bytes()
 }

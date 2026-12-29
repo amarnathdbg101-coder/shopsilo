@@ -2,9 +2,7 @@
 package repository
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
 	"fmt"
 	"math"
 	"shopMe/internal/handler/dto"
@@ -13,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/docx"
 	"go.uber.org/zap"
 )
 
@@ -455,11 +454,9 @@ func (r *ProductRepo) GetShopIntelligence(ctx context.Context, shopID string, fr
 }
 
 // ExportCACSV generates UTF-8 BOM CSV bytes for Tally / Excel / Chartered Accountant audits.
+// Uses gox/docx with OWASP CWE-1236 formula-injection protection and fast zero-reflection writing.
 func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string, fromDate, toDate time.Time) ([]byte, string, error) {
-	var buf bytes.Buffer
-	// Write UTF-8 BOM so Microsoft Excel opens Hindi & ₹ cleanly
-	buf.Write([]byte{0xEF, 0xBB, 0xBF})
-	w := csv.NewWriter(&buf)
+	c := docx.NewCSV(true).SetFormulaProtection(true)
 
 	fromStr := fromDate.Format("2006-01-02")
 	toStr := toDate.Format("2006-01-02")
@@ -467,7 +464,7 @@ func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string
 
 	switch strings.ToLower(strings.TrimSpace(exportType)) {
 	case "expenses":
-		_ = w.Write([]string{"Date", "Category", "Amount (INR)", "Payment Mode", "Notes"})
+		_ = c.WriteHeader("Date", "Category", "Amount (INR)", "Payment Mode", "Notes")
 		rows, err := r.db.Query(ctx, `
 			SELECT expense_date::date::text, category, amount, COALESCE(payment_method, 'cash'), COALESCE(notes, '')
 			FROM shop_expenses
@@ -482,13 +479,13 @@ func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string
 			var dt, cat, mode, notes string
 			var amt float64
 			if rows.Scan(&dt, &cat, &amt, &mode, &notes) == nil {
-				_ = w.Write([]string{dt, cat, fmt.Sprintf("%.2f", amt), mode, notes})
+				_ = c.WriteStringRow([]string{dt, cat, fmt.Sprintf("%.2f", amt), mode, notes})
 			}
 		}
 
 	case "stock":
 		filename = fmt.Sprintf("shopsilo_closing_stock_%s.csv", toStr)
-		_ = w.Write([]string{"SKU", "Product Name", "Category", "Stock Qty", "Unit", "Cost Price", "Selling Price", "Stock Value (Cost)", "Stock Value (MRP)"})
+		_ = c.WriteHeader("SKU", "Product Name", "Category", "Stock Qty", "Unit", "Cost Price", "Selling Price", "Stock Value (Cost)", "Stock Value (MRP)")
 		rows, err := r.db.Query(ctx, `
 			SELECT COALESCE(sku, ''), name, COALESCE(category, 'General Store'), COALESCE(stock, 0), COALESCE(unit, 'piece'),
 			       COALESCE(cost_price, 0), COALESCE(price, 0)
@@ -509,7 +506,7 @@ func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string
 				if effCost <= 0 {
 					effCost = price * 0.80
 				}
-				_ = w.Write([]string{
+				_ = c.WriteStringRow([]string{
 					sku, name, cat, fmt.Sprintf("%d", qty), unit,
 					fmt.Sprintf("%.2f", cost), fmt.Sprintf("%.2f", price),
 					fmt.Sprintf("%.2f", float64(qty)*effCost), fmt.Sprintf("%.2f", float64(qty)*price),
@@ -519,7 +516,7 @@ func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string
 
 	case "khata":
 		filename = fmt.Sprintf("shopsilo_khata_receivables_%s.csv", toStr)
-		_ = w.Write([]string{"Customer Name", "Mobile", "Current Udhar Balance (INR)", "Credit Limit (INR)", "Last Updated"})
+		_ = c.WriteHeader("Customer Name", "Mobile", "Current Udhar Balance (INR)", "Credit Limit (INR)", "Last Updated")
 		rows, err := r.db.Query(ctx, `
 			SELECT customer_name, customer_mobile, COALESCE(current_balance, 0), COALESCE(credit_limit, 0), updated_at::date::text
 			FROM customer_khata
@@ -534,12 +531,12 @@ func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string
 			var name, mobile, upd string
 			var bal, lim float64
 			if rows.Scan(&name, &mobile, &bal, &lim, &upd) == nil {
-				_ = w.Write([]string{name, mobile, fmt.Sprintf("%.2f", bal), fmt.Sprintf("%.2f", lim), upd})
+				_ = c.WriteStringRow([]string{name, mobile, fmt.Sprintf("%.2f", bal), fmt.Sprintf("%.2f", lim), upd})
 			}
 		}
 
 	default: // "sales"
-		_ = w.Write([]string{"Date", "Bill Number", "Customer Phone", "Payment Method", "Subtotal", "Discount", "Total Amount", "Status"})
+		_ = c.WriteHeader("Date", "Bill Number", "Customer Phone", "Payment Method", "Subtotal", "Discount", "Total Amount", "Status")
 		rows, err := r.db.Query(ctx, `
 			SELECT (created_at AT TIME ZONE 'Asia/Kolkata')::date::text, bill_number, COALESCE(customer_phone, ''),
 			       payment_method, COALESCE(subtotal, total_amount), COALESCE(discount_amount, 0), total_amount, COALESCE(status, 'completed')
@@ -555,13 +552,13 @@ func (r *ProductRepo) ExportCACSV(ctx context.Context, shopID, exportType string
 			var dt, billNo, phone, method, status string
 			var sub, disc, tot float64
 			if rows.Scan(&dt, &billNo, &phone, &method, &sub, &disc, &tot, &status) == nil {
-				_ = w.Write([]string{dt, billNo, phone, method, fmt.Sprintf("%.2f", sub), fmt.Sprintf("%.2f", disc), fmt.Sprintf("%.2f", tot), status})
+				_ = c.WriteStringRow([]string{dt, billNo, phone, method, fmt.Sprintf("%.2f", sub), fmt.Sprintf("%.2f", disc), fmt.Sprintf("%.2f", tot), status})
 			}
 		}
 	}
 
-	w.Flush()
-	return buf.Bytes(), filename, w.Error()
+	c.Flush()
+	return c.Bytes(), filename, c.Error()
 }
 
 func round2(v float64) float64 {

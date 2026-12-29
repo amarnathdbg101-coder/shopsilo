@@ -11,6 +11,7 @@ import (
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/utils"
 
+	"github.com/amarnathdbg101-coder/gox/docx/ttf"
 	"github.com/signintech/gopdf"
 	"go.uber.org/zap"
 )
@@ -136,9 +137,7 @@ func RenderEODReportPDF(
 		billDiscount = itemsSubtotal - totalSales
 	}
 
-	pdf := gopdf.GoPdf{}
-	pdf.Start(gopdf.Config{PageSize: *gopdf.PageSizeA4})
-	pdf.AddPage()
+	pdf := *ttf.New(ttf.PageSizeA4).Underlying()
 
 	if err := utils.SetupInvoiceFonts(&pdf); err != nil {
 		return nil, fmt.Errorf("failed to initialize embedded Noto Sans Devanagari fonts: %w", err)

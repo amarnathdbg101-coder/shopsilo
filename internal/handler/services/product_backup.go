@@ -1,10 +1,8 @@
 package services
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/csv"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -17,8 +15,9 @@ import (
 	"shopMe/internal/handler/model"
 	"shopMe/internal/utils"
 
+	"github.com/amarnathdbg101-coder/gox/docx"
+	"github.com/amarnathdbg101-coder/gox/docx/ttf"
 	"github.com/signintech/gopdf"
-	"github.com/xuri/excelize/v2"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -405,74 +404,54 @@ func productToBackupRow(p *model.Product) []string {
 }
 
 func renderProductsBackupCSV(products []*model.Product) ([]byte, error) {
-	var buf bytes.Buffer
-	// Write UTF-8 BOM so Microsoft Excel renders Hindi/Devanagari characters cleanly
-	buf.Write([]byte{0xEF, 0xBB, 0xBF})
-
-	w := csv.NewWriter(&buf)
-	if err := w.Write(productBackupHeaders); err != nil {
+	// gox/docx writes UTF-8 BOM (so Excel renders Hindi/Devanagari cleanly) and protects against CSV formula injection.
+	c := docx.NewCSV(true).SetFormulaProtection(true)
+	if err := c.WriteHeader(productBackupHeaders...); err != nil {
 		return nil, err
 	}
 	for _, p := range products {
-		if err := w.Write(productToBackupRow(p)); err != nil {
+		if err := c.WriteStringRow(productToBackupRow(p)); err != nil {
 			return nil, err
 		}
 	}
-	w.Flush()
-	if err := w.Error(); err != nil {
+	c.Flush()
+	if err := c.Error(); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return c.Bytes(), nil
 }
 
 func renderProductsBackupExcel(shopName string, products []*model.Product) ([]byte, error) {
-	f := excelize.NewFile()
-	defer func() { _ = f.Close() }()
-
 	const sheet = "Stock Backup"
-	idx, err := f.NewSheet(sheet)
-	if err != nil {
-		return nil, err
-	}
-	f.SetActiveSheet(idx)
-	_ = f.DeleteSheet("Sheet1")
+	_ = shopName
 
-	headerStyle, _ := f.NewStyle(&excelize.Style{
-		Font:      &excelize.Font{Bold: true, Color: "FFFFFF", Size: 11},
-		Fill:      excelize.Fill{Type: "pattern", Color: []string{"1E3A8A"}, Pattern: 1},
-		Alignment: &excelize.Alignment{Vertical: "center", Horizontal: "left"},
-	})
-
-	for colIdx, h := range productBackupHeaders {
-		cell, _ := excelize.CoordinatesToCellName(colIdx+1, 1)
-		_ = f.SetCellValue(sheet, cell, h)
-		_ = f.SetCellStyle(sheet, cell, cell, headerStyle)
-	}
-	_ = f.SetRowHeight(sheet, 1, 24)
-
-	for rowIdx, p := range products {
-		row := productToBackupRow(p)
-		for colIdx, val := range row {
-			cell, _ := excelize.CoordinatesToCellName(colIdx+1, rowIdx+2)
-			_ = f.SetCellValue(sheet, cell, val)
-		}
+	rows := make([][]string, 0, len(products)+1)
+	rows = append(rows, productBackupHeaders)
+	for _, p := range products {
+		rows = append(rows, productToBackupRow(p))
 	}
 
-	_ = f.SetPanes(sheet, &excelize.Panes{Freeze: true, Split: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
-	lastCol, _ := excelize.ColumnNumberToName(len(productBackupHeaders))
-	_ = f.AutoFilter(sheet, fmt.Sprintf("A1:%s1", lastCol), nil)
-	_ = f.SetColWidth(sheet, "A", "A", 14)
-	_ = f.SetColWidth(sheet, "B", "B", 28)
-	_ = f.SetColWidth(sheet, "C", "E", 16)
-	_ = f.SetColWidth(sheet, "F", "M", 13)
-	_ = f.SetColWidth(sheet, "X", "X", 34)
-	_ = f.SetDocProps(&excelize.DocProperties{Title: shopName + " - Stock Backup"})
+	// Native zero-dependency .xlsx via gox/docx: frozen header row, zebra striping, auto-typed numbers & fast ZIP write.
+	wb := docx.NewXLSX()
+	wb.AddSheet(sheet, rows)
+	wb.SetFreezeHeader(sheet, true)
 
-	var buf bytes.Buffer
-	if err := f.Write(&buf); err != nil {
-		return nil, err
+	colWidths := make([]float64, len(productBackupHeaders))
+	for i := range colWidths {
+		colWidths[i] = 14
 	}
-	return buf.Bytes(), nil
+	if len(colWidths) > 1 {
+		colWidths[1] = 28 // Product Name
+	}
+	if len(colWidths) > 4 {
+		colWidths[2], colWidths[3], colWidths[4] = 16, 16, 16
+	}
+	if len(colWidths) > 23 {
+		colWidths[23] = 34 // Notes / Description
+	}
+	wb.SetColumnWidths(sheet, colWidths)
+
+	return wb.Bytes()
 }
 
 func renderProductsBackupPDF(shopName string, products []*model.Product) ([]byte, error) {
@@ -482,10 +461,8 @@ func renderProductsBackupPDF(shopName string, products []*model.Product) ([]byte
 	}
 
 	// Landscape A4: 841.89 x 595.28
-	pageSize := gopdf.Rect{W: 841.89, H: 595.28}
-	pdf := gopdf.GoPdf{}
-	pdf.Start(gopdf.Config{PageSize: pageSize})
-	pdf.AddPage()
+	pageSize := ttf.Rect{W: 841.89, H: 595.28}
+	pdf := *ttf.New(pageSize).Underlying()
 
 	if err := utils.SetupInvoiceFonts(&pdf); err != nil {
 		return nil, err

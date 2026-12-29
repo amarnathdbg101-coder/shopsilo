@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/amarnathdbg101-coder/gox/docx/ttf"
 	"github.com/signintech/gopdf"
 	"shopMe/internal/handler/model"
 )
@@ -97,21 +98,15 @@ func TruncateRunes(s string, maxRunes int) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-// SetupInvoiceFonts registers the embedded Noto Sans (Latin + symbols) and Noto Sans Devanagari (Hindi) TTF fonts in memory.
+// SetupInvoiceFonts registers the embedded Noto Sans (Latin + symbols) and Noto Sans Devanagari (Hindi)
+// TTF fonts in memory via gox/docx/ttf.
 func SetupInvoiceFonts(pdf *gopdf.GoPdf) error {
-	if err := pdf.AddTTFFontData("noto-reg", fontNotoLatinRegular); err != nil {
-		return fmt.Errorf("failed to register regular font: %w", err)
-	}
-	if err := pdf.AddTTFFontData("noto-bold", fontNotoLatinBold); err != nil {
-		return fmt.Errorf("failed to register bold font: %w", err)
-	}
-	if err := pdf.AddTTFFontData("noto-deva-reg", fontNotoRegular); err != nil {
-		return fmt.Errorf("failed to register devanagari regular font: %w", err)
-	}
-	if err := pdf.AddTTFFontData("noto-deva-bold", fontNotoBold); err != nil {
-		return fmt.Errorf("failed to register devanagari bold font: %w", err)
-	}
-	return nil
+	return ttf.Wrap(pdf).RegisterMixedScriptFonts(
+		fontNotoLatinRegular,
+		fontNotoLatinBold,
+		fontNotoRegular,
+		fontNotoBold,
+	)
 }
 
 func setupInvoiceFonts(pdf *gopdf.GoPdf) error {
