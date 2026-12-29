@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/filex"
 	"github.com/amarnathdbg101-coder/gox/storagex"
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/credentials"
@@ -228,7 +229,8 @@ func UploadImageWithContext(ctx context.Context, file multipart.File, header *mu
 		uploadBody = file
 	}
 
-	ext := filepath.Ext(header.Filename)
+	safeFilename := filex.SanitizeFilename(header.Filename)
+	ext := filepath.Ext(safeFilename)
 	if ext == "" {
 		ext = ".jpg"
 	}
@@ -268,7 +270,8 @@ func UploadVideoWithContext(ctx context.Context, file multipart.File, header *mu
 	}
 
 	contentType := normalizeContentType(header.Header.Get("Content-Type"))
-	ext := strings.ToLower(filepath.Ext(header.Filename))
+	safeFilename := filex.SanitizeFilename(header.Filename)
+	ext := strings.ToLower(filepath.Ext(safeFilename))
 
 	isMP4Magic := n >= 8 && string(headerBuf[4:8]) == "ftyp"
 	isWebMMagic := n >= 4 && headerBuf[0] == 0x1A && headerBuf[1] == 0x45 && headerBuf[2] == 0xDF && headerBuf[3] == 0xA3
