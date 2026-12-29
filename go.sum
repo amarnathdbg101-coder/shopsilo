@@ -1,5 +1,5 @@
-github.com/amarnathdbg101-coder/gox v0.7.0 h1:yYMDwryBIM/wzcCqQVnElIoNjoJtheC2g/voC20iPvE=
-github.com/amarnathdbg101-coder/gox v0.7.0/go.mod h1:ZyAmuHF1OVU40cxiGQNdd1j1YW3X6SQlPE2qHYZvf5w=
+github.com/amarnathdbg101-coder/gox v0.7.3 h1:adK4jfJ53ThxvP963dtDGcyam8YlnUefqFg2okTLYFg=
+github.com/amarnathdbg101-coder/gox v0.7.3/go.mod h1:ZyAmuHF1OVU40cxiGQNdd1j1YW3X6SQlPE2qHYZvf5w=
 github.com/aws/aws-sdk-go v1.49.6 h1:yNldzF5kzLBRvKlKz1S0bkvc2+04R1kt13KfBWQBfFA=
 github.com/aws/aws-sdk-go v1.49.6/go.mod h1:LF8svs817+Nz+DmiMQKTO3ubZ/6IaTpq3TjupRn3Eqk=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

@@ -3,6 +3,7 @@ package reuse
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/amarnathdbg101-coder/gox/storagex"
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	"github.com/aws/aws-sdk-go/aws/session"
@@ -55,6 +57,9 @@ var (
 	r2Once         sync.Once
 	cachedR2Client *s3.S3
 
+	storageOnce   sync.Once
+	cachedStorage storagex.Client
+
 	// cachedCfg avoids calling utils.MustLoad() on every function entry.
 	// MustLoad() itself caches via sync.Once, but storing a local pointer
 	// avoids even the function-call overhead on the hot path.
@@ -65,9 +70,32 @@ var (
 // getCfg returns the singleton cached config — zero overhead after first call.
 func getCfg() utils.Config {
 	cfgOnce.Do(func() {
-		cachedCfg,_ = utils.MustLoad()
+		cachedCfg, _ = utils.MustLoad()
 	})
 	return cachedCfg
+}
+
+// GetStorageClient initializes and returns the unified storagex client (Local or S3/R2).
+func GetStorageClient() storagex.Client {
+	storageOnce.Do(func() {
+		cfg := getCfg()
+		if cfg.Endpoint != "" && cfg.Bucket != "" {
+			s3Client, err := storagex.NewS3Storage(storagex.S3Config{
+				Endpoint:        cfg.Endpoint,
+				Region:          "auto",
+				Bucket:          cfg.Bucket,
+				AccessKeyID:     cfg.AccessKey,
+				SecretAccessKey: cfg.SecretKey,
+				PublicURL:       cfg.PublicURL,
+			})
+			if err == nil {
+				cachedStorage = s3Client
+				return
+			}
+		}
+		cachedStorage, _ = storagex.NewLocalStorage("./uploads", cfg.PublicURL)
+	})
+	return cachedStorage
 }
 
 // NewR2Client returns a singleton S3-compatible client for Cloudflare R2.
@@ -89,7 +117,6 @@ func NewR2Client() *s3.S3 {
 }
 
 // cryptoRandInt generates a cryptographically secure random int in [min, max).
-// Falls back to time-based value only if crypto/rand itself fails (virtually never).
 func cryptoRandInt(min, max int) int {
 	diff := max - min
 	if diff <= 0 {
@@ -98,7 +125,6 @@ func cryptoRandInt(min, max int) int {
 	var buf [8]byte
 	_, err := rand.Read(buf[:])
 	if err != nil {
-		// Extreme fallback — crypto/rand failure is essentially impossible on modern OS
 		return min + int(time.Now().UnixNano()%int64(diff))
 	}
 	n := binary.LittleEndian.Uint64(buf[:])
@@ -106,7 +132,6 @@ func cryptoRandInt(min, max int) int {
 }
 
 // generateKey builds a collision-free object key: folder/timestamp_random.ext
-// Uses crypto/rand for unpredictable filenames (prevents enumeration attacks).
 func generateKey(folder, ext string) string {
 	randomSuffix := cryptoRandInt(100000, 1000000)
 	filename := fmt.Sprintf("%d_%d%s", time.Now().UnixNano(), randomSuffix, ext)
@@ -114,7 +139,6 @@ func generateKey(folder, ext string) string {
 }
 
 // buildPublicURL constructs the accessible URL for a stored object.
-// Uses custom domain if configured; falls back to backend /images proxy.
 func buildPublicURL(cfg utils.Config, key string) string {
 	if cfg.PublicURL != "" && !strings.Contains(cfg.PublicURL, ".r2.dev") {
 		return fmt.Sprintf("%s/%s", strings.TrimRight(cfg.PublicURL, "/"), key)
@@ -122,8 +146,7 @@ func buildPublicURL(cfg utils.Config, key string) string {
 	return fmt.Sprintf("/images/%s", key)
 }
 
-// normalizeContentType cleans up raw Content-Type: strips params, lowercases,
-// and maps legacy non-standard types to their correct IANA equivalents.
+// normalizeContentType cleans up raw Content-Type.
 func normalizeContentType(raw string) string {
 	ct := raw
 	if idx := strings.Index(ct, ";"); idx != -1 {
@@ -131,7 +154,6 @@ func normalizeContentType(raw string) string {
 	}
 	ct = strings.ToLower(strings.TrimSpace(ct))
 
-	// Map legacy non-standard MIME types to correct equivalents
 	switch ct {
 	case "image/x-png":
 		return "image/png"
@@ -142,7 +164,7 @@ func normalizeContentType(raw string) string {
 	}
 }
 
-// stripKeyPrefixes removes /images/ and bucket-name/ prefixes from an R2 object key.
+// stripKeyPrefixes removes /images/ and bucket-name/ prefixes from an object key.
 func stripKeyPrefixes(raw, bucket string) string {
 	key := strings.TrimPrefix(raw, "/")
 	key = strings.TrimPrefix(key, "images/")
@@ -153,17 +175,18 @@ func stripKeyPrefixes(raw, bucket string) string {
 	return key
 }
 
-// UploadImage uploads an image to Cloudflare R2 under the specified folder with automatic compression & optimization.
+// UploadImage uploads an image using storagex with automatic compression & optimization.
 func UploadImage(file multipart.File, header *multipart.FileHeader, folder string) (string, error) {
-	// --- Size guard ---
+	return UploadImageWithContext(context.Background(), file, header, folder)
+}
+
+func UploadImageWithContext(ctx context.Context, file multipart.File, header *multipart.FileHeader, folder string) (string, error) {
 	if header.Size > MaxImageSizeBytes {
 		return "", ErrImageTooLarge
 	}
 
-	// --- Normalize declared Content-Type ---
 	contentType := normalizeContentType(header.Header.Get("Content-Type"))
 
-	// --- Magic bytes verification to prevent MIME-spoofing attacks ---
 	headerBuf := make([]byte, magicBytesLen)
 	n, err := file.Read(headerBuf)
 	if err != nil && err != io.EOF {
@@ -175,29 +198,20 @@ func UploadImage(file multipart.File, header *multipart.FileHeader, folder strin
 
 	if n > 0 {
 		detectedType := normalizeContentType(http.DetectContentType(headerBuf[:n]))
-
-		// If declared type is missing/generic, trust the detected type
 		if contentType == "" || contentType == "application/octet-stream" {
 			contentType = detectedType
 		}
-
-		// STRICT check: detected magic bytes MUST be in our allowed list.
-		// This closes the gap where e.g. image/gif or image/svg+xml could
-		// slip through if only the prefix was checked.
 		if !allowedContentTypes[detectedType] {
 			return "", ErrInvalidImageType
 		}
 	}
 
-	// Final whitelist check on the resolved content type
 	if !allowedContentTypes[contentType] {
 		return "", ErrInvalidImageType
 	}
 
-	// --- Compress & downscale to reduce storage cost and bandwidth ---
 	compressedBytes, optimizedType, compErr := CompressImage(file, contentType)
 	if compErr != nil || len(compressedBytes) == 0 {
-		// Fallback to original stream if compression fails
 		if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
 			return "", fmt.Errorf("failed to rewind file after compression fallback: %w", seekErr)
 		}
@@ -214,28 +228,19 @@ func UploadImage(file multipart.File, header *multipart.FileHeader, folder strin
 		uploadBody = file
 	}
 
-	// --- Build object key ---
 	ext := filepath.Ext(header.Filename)
 	if ext == "" {
 		ext = ".jpg"
 	}
-	// Adjust extension if format was optimized to JPEG
 	if uploadContentType == "image/jpeg" && (ext == ".png" || ext == ".webp") {
 		ext = ".jpg"
 	}
 
 	key := generateKey(folder, ext)
-
-	// --- Upload to R2 ---
 	cfg := getCfg()
-	svc := NewR2Client()
+	store := GetStorageClient()
 
-	_, err = svc.PutObject(&s3.PutObjectInput{
-		Bucket:      aws.String(cfg.Bucket),
-		Key:         aws.String(key),
-		Body:        uploadBody,
-		ContentType: aws.String(uploadContentType),
-	})
+	_, err = store.Put(ctx, key, uploadBody, storagex.WithContentType(uploadContentType))
 	if err != nil {
 		return "", fmt.Errorf("failed to upload image to storage: %w", err)
 	}
@@ -243,8 +248,12 @@ func UploadImage(file multipart.File, header *multipart.FileHeader, folder strin
 	return buildPublicURL(cfg, key), nil
 }
 
-// UploadVideo validates a short product video (max 12MB, MP4/WebM/MOV/M4V) and uploads it to Cloudflare R2.
+// UploadVideo validates and uploads a short product video using storagex.
 func UploadVideo(file multipart.File, header *multipart.FileHeader, folder string) (string, error) {
+	return UploadVideoWithContext(context.Background(), file, header, folder)
+}
+
+func UploadVideoWithContext(ctx context.Context, file multipart.File, header *multipart.FileHeader, folder string) (string, error) {
 	if header.Size > MaxVideoSizeBytes {
 		return "", ErrVideoTooLarge
 	}
@@ -261,7 +270,6 @@ func UploadVideo(file multipart.File, header *multipart.FileHeader, folder strin
 	contentType := normalizeContentType(header.Header.Get("Content-Type"))
 	ext := strings.ToLower(filepath.Ext(header.Filename))
 
-	// Check ISO-BMFF ("ftyp" at offset 4) for MP4/MOV/M4V or EBML (0x1A 0x45 0xDF 0xA3) for WebM
 	isMP4Magic := n >= 8 && string(headerBuf[4:8]) == "ftyp"
 	isWebMMagic := n >= 4 && headerBuf[0] == 0x1A && headerBuf[1] == 0x45 && headerBuf[2] == 0xDF && headerBuf[3] == 0xA3
 
@@ -289,14 +297,9 @@ func UploadVideo(file multipart.File, header *multipart.FileHeader, folder strin
 
 	key := generateKey(folder, ext)
 	cfg := getCfg()
-	svc := NewR2Client()
+	store := GetStorageClient()
 
-	_, err = svc.PutObject(&s3.PutObjectInput{
-		Bucket:      aws.String(cfg.Bucket),
-		Key:         aws.String(key),
-		Body:        file,
-		ContentType: aws.String(contentType),
-	})
+	_, err = store.Put(ctx, key, file, storagex.WithContentType(contentType))
 	if err != nil {
 		return "", fmt.Errorf("failed to upload video to storage: %w", err)
 	}
@@ -304,32 +307,31 @@ func UploadVideo(file multipart.File, header *multipart.FileHeader, folder strin
 	return buildPublicURL(cfg, key), nil
 }
 
-// GetImageStream fetches an object from Cloudflare R2 and returns its stream and MIME content-type.
+// GetImageStream fetches an object stream using storagex.
 func GetImageStream(key string) (io.ReadCloser, string, error) {
+	return GetImageStreamWithContext(context.Background(), key)
+}
+
+func GetImageStreamWithContext(ctx context.Context, key string) (io.ReadCloser, string, error) {
 	cfg := getCfg()
-	svc := NewR2Client()
+	store := GetStorageClient()
 
 	cleanKey := stripKeyPrefixes(key, cfg.Bucket)
 
-	out, err := svc.GetObject(&s3.GetObjectInput{
-		Bucket: aws.String(cfg.Bucket),
-		Key:    aws.String(cleanKey),
-	})
+	rc, err := store.Get(ctx, cleanKey)
 	if err != nil {
 		return nil, "", err
 	}
 
-	contentType := "image/jpeg"
-	if out.ContentType != nil && *out.ContentType != "" {
-		contentType = *out.ContentType
-	}
-
-	return out.Body, contentType, nil
+	return rc, "image/jpeg", nil
 }
 
-// DeleteImage removes an image from Cloudflare R2 to prevent storage bloat.
-// Idempotent: returns nil for empty URLs; logs malformed URLs for debugging.
+// DeleteImage removes an object using storagex.
 func DeleteImage(imageURL string) error {
+	return DeleteImageWithContext(context.Background(), imageURL)
+}
+
+func DeleteImageWithContext(ctx context.Context, imageURL string) error {
 	if imageURL == "" {
 		return nil
 	}
@@ -347,16 +349,16 @@ func DeleteImage(imageURL string) error {
 		return nil
 	}
 
-	svc := NewR2Client()
-	_, err = svc.DeleteObject(&s3.DeleteObjectInput{
-		Bucket: aws.String(cfg.Bucket),
-		Key:    aws.String(path),
-	})
-	return err
+	store := GetStorageClient()
+	return store.Delete(ctx, path)
 }
 
-// UploadBytes uploads raw image bytes to Cloudflare R2 under the specified folder.
+// UploadBytes uploads raw image bytes using storagex.
 func UploadBytes(data []byte, contentType, folder, ext string) (string, error) {
+	return UploadBytesWithContext(context.Background(), data, contentType, folder, ext)
+}
+
+func UploadBytesWithContext(ctx context.Context, data []byte, contentType, folder, ext string) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New("cannot upload empty data")
 	}
@@ -366,16 +368,10 @@ func UploadBytes(data []byte, contentType, folder, ext string) (string, error) {
 	}
 
 	key := generateKey(folder, ext)
-
 	cfg := getCfg()
-	svc := NewR2Client()
+	store := GetStorageClient()
 
-	_, err := svc.PutObject(&s3.PutObjectInput{
-		Bucket:      aws.String(cfg.Bucket),
-		Key:         aws.String(key),
-		Body:        bytes.NewReader(data),
-		ContentType: aws.String(contentType),
-	})
+	_, err := store.PutBytes(ctx, key, data, storagex.WithContentType(contentType))
 	if err != nil {
 		return "", fmt.Errorf("failed to upload image bytes to storage: %w", err)
 	}
