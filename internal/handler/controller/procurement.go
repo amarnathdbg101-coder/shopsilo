@@ -11,8 +11,6 @@ import (
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ProcurementController struct {
@@ -116,7 +114,7 @@ func (c *ProcurementController) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "item id is required")
 		return
@@ -153,7 +151,7 @@ func (c *ProcurementController) Toggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "item id is required")
 		return
@@ -180,7 +178,7 @@ func (c *ProcurementController) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "item id is required")
 		return
@@ -283,7 +281,7 @@ func (c *ProcurementController) UpdateWholesaler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "wholesaler id is required")
 		return
@@ -316,7 +314,7 @@ func (c *ProcurementController) DeleteWholesaler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id := strings.TrimSpace(chi.URLParam(r, "id"))
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "wholesaler id is required")
 		return

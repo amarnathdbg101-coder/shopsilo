@@ -3,15 +3,13 @@ package routes
 import (
 	"shopMe/internal/app"
 	"shopMe/internal/middleware"
-
-	"github.com/go-chi/chi/v5"
 )
 
-func registerAuthRoutes(r chi.Router, c *app.Container) {
+func registerAuthRoutes(r *routeGroup, c *app.Container) {
 	uc := c.Controllers.User
 
 	// Public Auth routes (Rate limited to 15 attempts/min per IP to prevent brute force)
-	r.Route("/auth", func(r chi.Router) {
+	r.Route("/auth", func(r *routeGroup) {
 		r.Use(middleware.AuthRateLimiter.Middleware())
 		r.With(middleware.OTPRateLimiter.Middleware()).Post("/send-otp", uc.SendRegistrationOTP) // Both
 		r.Post("/verify-otp", uc.VerifyRegistrationOTP)                                          // Both

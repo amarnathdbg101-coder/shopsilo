@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // MarginController handles counter pricing guards and rapid hotkeys.
@@ -80,7 +78,7 @@ func (c *MarginController) DeleteHotkey(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	hotkeyID := chi.URLParam(r, "id")
+	hotkeyID := r.PathValue("id")
 	if strings.TrimSpace(hotkeyID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "hotkey id is required")
 		return

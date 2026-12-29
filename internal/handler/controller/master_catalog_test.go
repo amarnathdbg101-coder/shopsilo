@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 
 	"shopMe/internal/handler/controller"
@@ -38,12 +37,8 @@ func TestMasterCatalogController(t *testing.T) {
 		}
 		ctx := context.WithValue(context.Background(), middleware.ContextKeyUser, claims)
 
-		// Set empty chi URL param
-		rctx := chi.NewRouteContext()
-		rctx.URLParams.Add("barcode", "   ")
-		ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-
 		req := httptest.NewRequest(http.MethodGet, "/shops/me/catalog/lookup/", nil).WithContext(ctx)
+		req.SetPathValue("barcode", "   ")
 		w := httptest.NewRecorder()
 
 		mcc.Lookup(w, req)
@@ -80,10 +75,6 @@ func TestMasterCatalogController(t *testing.T) {
 		}
 		ctx := context.WithValue(context.Background(), middleware.ContextKeyUser, claims)
 
-		// Missing id param
-		rctx := chi.NewRouteContext()
-		ctx = context.WithValue(ctx, chi.RouteCtxKey, rctx)
-
 		req := httptest.NewRequest(http.MethodDelete, "/admin/products/", nil).WithContext(ctx)
 		w := httptest.NewRecorder()
 
@@ -106,10 +97,7 @@ func TestMasterCatalogController(t *testing.T) {
 	})
 
 	t.Run("UpdateMasterProduct requires valid id parameter", func(t *testing.T) {
-		rctx := chi.NewRouteContext()
-		ctx := context.WithValue(context.Background(), chi.RouteCtxKey, rctx)
-
-		req := httptest.NewRequest(http.MethodPut, "/admin/catalog/products/", bytes.NewBufferString("{}")).WithContext(ctx)
+		req := httptest.NewRequest(http.MethodPut, "/admin/catalog/products/", bytes.NewBufferString("{}"))
 		w := httptest.NewRecorder()
 
 		mcc.UpdateMasterProduct(w, req)
@@ -120,10 +108,7 @@ func TestMasterCatalogController(t *testing.T) {
 	})
 
 	t.Run("RestoreProduct requires valid id parameter", func(t *testing.T) {
-		rctx := chi.NewRouteContext()
-		ctx := context.WithValue(context.Background(), chi.RouteCtxKey, rctx)
-
-		req := httptest.NewRequest(http.MethodPost, "/admin/products//restore", nil).WithContext(ctx)
+		req := httptest.NewRequest(http.MethodPost, "/admin/products//restore", nil)
 		w := httptest.NewRecorder()
 
 		mcc.RestoreProduct(w, req)

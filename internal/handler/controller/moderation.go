@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
 	"strconv"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ModerationController struct {
@@ -84,7 +82,7 @@ func (c *ModerationController) ListReports(w http.ResponseWriter, r *http.Reques
 
 // ResolveReport marks a report as reviewed, dismissed, or action taken (Protected - Admin)
 func (c *ModerationController) ResolveReport(w http.ResponseWriter, r *http.Request) {
-	reportID := chi.URLParam(r, "id")
+	reportID := r.PathValue("id")
 	if reportID == "" {
 		reuse.Error(w, http.StatusBadRequest, "report id is required")
 		return
@@ -117,7 +115,7 @@ func (c *ModerationController) ResolveReport(w http.ResponseWriter, r *http.Requ
 
 // BanShop performs 1-click ban on shop & malicious user (Protected - Admin)
 func (c *ModerationController) BanShop(w http.ResponseWriter, r *http.Request) {
-	shopID := chi.URLParam(r, "id")
+	shopID := r.PathValue("id")
 	if shopID == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop id is required")
 		return
@@ -191,7 +189,7 @@ func (c *ModerationController) AddBannedEntity(w http.ResponseWriter, r *http.Re
 
 // UnbanEntity removes an entity from blacklist (Protected - Admin)
 func (c *ModerationController) UnbanEntity(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "id is required")
 		return
@@ -237,7 +235,7 @@ func (c *ModerationController) ListAdminShops(w http.ResponseWriter, r *http.Req
 
 // UpdateAdminShopStatus updates a shop's status (Approve, Suspend, etc.) (Protected - Admin)
 func (c *ModerationController) UpdateAdminShopStatus(w http.ResponseWriter, r *http.Request) {
-	shopID := chi.URLParam(r, "id")
+	shopID := r.PathValue("id")
 	if shopID == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop id is required")
 		return
@@ -273,7 +271,7 @@ func (c *ModerationController) UpdateAdminShopStatus(w http.ResponseWriter, r *h
 
 // DeleteAdminShop permanently deletes a shop and its catalog (Protected - Admin)
 func (c *ModerationController) DeleteAdminShop(w http.ResponseWriter, r *http.Request) {
-	shopID := chi.URLParam(r, "id")
+	shopID := r.PathValue("id")
 	if shopID == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop id is required")
 		return

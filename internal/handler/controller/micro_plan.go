@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // MicroPlanController handles customer micro-repayment endpoints.
@@ -62,7 +60,7 @@ func (c *MicroPlanController) RecordPayment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	planID := chi.URLParam(r, "id")
+	planID := r.PathValue("id")
 	if planID == "" {
 		reuse.Error(w, http.StatusBadRequest, "plan id is required")
 		return
@@ -96,7 +94,7 @@ func (c *MicroPlanController) GetPlanSummary(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	planID := chi.URLParam(r, "id")
+	planID := r.PathValue("id")
 	if planID == "" {
 		reuse.Error(w, http.StatusBadRequest, "plan id is required")
 		return

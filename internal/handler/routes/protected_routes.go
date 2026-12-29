@@ -4,11 +4,9 @@ import (
 	"shopMe/internal/app"
 	"shopMe/internal/middleware"
 	"shopMe/internal/utils"
-
-	"github.com/go-chi/chi/v5"
 )
 
-func registerProtectedRoutes(r chi.Router, c *app.Container) {
+func registerProtectedRoutes(r *routeGroup, c *app.Container) {
 	config, err := utils.MustLoad()
 	if err != nil {
 		panic(err)
@@ -35,7 +33,7 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 	mcc := c.Controllers.MasterCatalog
 
 	// Protected routes (JWT authentication required)
-	r.Group(func(r chi.Router) {
+	r.Group(func(r *routeGroup) {
 		r.Use(middleware.JWTAuth(config.Jwt))
 
 		// User profile actions
@@ -86,7 +84,7 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 		r.Post("/shops/me/products/batch-delete", pc.BatchDelete)                                           // Shop Alias (proxy-safe POST)
 		r.Patch("/shops/me/products/batch-status", pc.BatchToggleStatus)                                    // Shop
 		r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/images", upc.UploadProductImages) // Shop
-	r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/video", upc.UploadProductVideo)   // Shop
+		r.With(middleware.UploadRateLimiter.Middleware()).Post("/products/video", upc.UploadProductVideo)   // Shop
 		r.Post("/shops/me/products/{id}/markdown", pc.ApplyClearanceMarkdown)                               // Shop
 		r.Post("/shops/me/products/bulk-import", pc.BulkImport)                                             // Shop
 		r.Get("/shops/me/products/import-template.csv", pc.DownloadImportTemplate)                          // Shop
@@ -215,14 +213,14 @@ func registerProtectedRoutes(r chi.Router, c *app.Container) {
 		r.Post("/reservations", resc.Create)                            // Customer
 		r.Get("/reservations", resc.ListUserReservations)               // Customer
 		r.Get("/reservations/{id}", resc.GetByID)                       // Customer
-		r.Post("/reservations/{id}/cancel", resc.CancelUserReservation)    // Customer
-		r.Post("/reservations/{id}/pay-upi", resc.SubmitUPIPayment)      // Customer
+		r.Post("/reservations/{id}/cancel", resc.CancelUserReservation) // Customer
+		r.Post("/reservations/{id}/pay-upi", resc.SubmitUPIPayment)     // Customer
 
 		// In-Store Reservations (Shopkeeper counter management)
-		r.Get("/shops/me/reservations", resc.ListShopReservations)                  // Shop
-		r.Post("/shops/me/reservations/verify", resc.VerifyShopReservation)         // Shop
-		r.Post("/shops/me/reservations/{id}/verify-upi", resc.VerifyUPIPayment)     // Shop
-		r.Post("/shops/me/reservations/{id}/cancel", resc.CancelShopReservation)    // Shop
+		r.Get("/shops/me/reservations", resc.ListShopReservations)               // Shop
+		r.Post("/shops/me/reservations/verify", resc.VerifyShopReservation)      // Shop
+		r.Post("/shops/me/reservations/{id}/verify-upi", resc.VerifyUPIPayment)  // Shop
+		r.Post("/shops/me/reservations/{id}/cancel", resc.CancelShopReservation) // Shop
 
 		// Shop Reviews (Customer)
 		r.Post("/shops/{slug}/reviews", revc.AddOrUpdate) // Customer

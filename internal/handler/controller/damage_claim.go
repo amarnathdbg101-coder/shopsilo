@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // DamageClaimController handles claim recording and statements.
@@ -62,7 +60,7 @@ func (c *DamageClaimController) UpdateClaimStatus(w http.ResponseWriter, r *http
 		return
 	}
 
-	claimID := chi.URLParam(r, "id")
+	claimID := r.PathValue("id")
 	if claimID == "" {
 		reuse.Error(w, http.StatusBadRequest, "claim id is required")
 		return

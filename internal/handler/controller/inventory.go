@@ -12,8 +12,6 @@ import (
 	"shopMe/internal/reuse"
 	"strings"
 	"time"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type InventoryController struct {
@@ -87,7 +85,7 @@ func (c *InventoryController) DismissStockAlert(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -192,7 +190,7 @@ func (c *InventoryController) GetSupplierReorderWhatsApp(w http.ResponseWriter, 
 
 // SubscribeStockAlert registers customer interest for out-of-stock items (Public / Shopper)
 func (c *InventoryController) SubscribeStockAlert(w http.ResponseWriter, r *http.Request) {
-	productID := strings.TrimSpace(chi.URLParam(r, "id"))
+	productID := strings.TrimSpace(r.PathValue("id"))
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return

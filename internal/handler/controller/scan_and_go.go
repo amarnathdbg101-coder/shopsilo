@@ -9,8 +9,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // ScanAndGoController handles self-checkout cart endpoints.
@@ -55,7 +53,7 @@ func (c *ScanAndGoController) StartSession(w http.ResponseWriter, r *http.Reques
 
 // AddItem adds a scanned item into the customer's cart.
 func (c *ScanAndGoController) AddItem(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "id")
+	sessionID := r.PathValue("id")
 	if sessionID == "" {
 		reuse.Error(w, http.StatusBadRequest, "session id is required")
 		return
@@ -83,8 +81,8 @@ func (c *ScanAndGoController) AddItem(w http.ResponseWriter, r *http.Request) {
 
 // UpdateItem updates quantity or removes an item.
 func (c *ScanAndGoController) UpdateItem(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "id")
-	itemID := chi.URLParam(r, "itemId")
+	sessionID := r.PathValue("id")
+	itemID := r.PathValue("itemId")
 	if sessionID == "" || itemID == "" {
 		reuse.Error(w, http.StatusBadRequest, "session id and item id are required")
 		return
@@ -107,7 +105,7 @@ func (c *ScanAndGoController) UpdateItem(w http.ResponseWriter, r *http.Request)
 
 // GetSessionDetails returns the customer's active cart.
 func (c *ScanAndGoController) GetSessionDetails(w http.ResponseWriter, r *http.Request) {
-	sessionID := chi.URLParam(r, "id")
+	sessionID := r.PathValue("id")
 	if sessionID == "" {
 		reuse.Error(w, http.StatusBadRequest, "session id is required")
 		return
@@ -130,7 +128,7 @@ func (c *ScanAndGoController) VerifyAtCounter(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	code := chi.URLParam(r, "code")
+	code := r.PathValue("code")
 	if code == "" {
 		reuse.Error(w, http.StatusBadRequest, "session code or token is required")
 		return
@@ -153,7 +151,7 @@ func (c *ScanAndGoController) ConvertToBill(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	code := chi.URLParam(r, "code")
+	code := r.PathValue("code")
 	if code == "" {
 		reuse.Error(w, http.StatusBadRequest, "session code or token is required")
 		return

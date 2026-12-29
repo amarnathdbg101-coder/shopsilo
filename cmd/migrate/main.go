@@ -32,18 +32,16 @@ func main() {
 		if err := migration.RunAutoMigrations(db); err != nil {
 			log.Fatalf("failed to run migrations: %v", err)
 		}
-		migration.EnsureSchemaColumns(db)
-		log.Println("All migrations and schema optimizations verified successfully!")
+		log.Println("All migrations applied successfully!")
 	case "version":
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		var v int64
-		var dirty bool
-		err := db.QueryRow(ctx, "SELECT version, dirty FROM schema_migrations ORDER BY version DESC LIMIT 1;").Scan(&v, &dirty)
+		var version string
+		err := db.QueryRow(ctx, "SELECT version::text FROM schema_migrations ORDER BY version DESC LIMIT 1;").Scan(&version)
 		if err != nil {
 			log.Fatalf("failed to query version: %v", err)
 		}
-		fmt.Printf("Current schema_migrations version: %d, Dirty: %v\n", v, dirty)
+		fmt.Printf("Latest applied migration: %s\n", version)
 	default:
 		log.Fatalf("unknown migration command: %s (supported: up, version)", os.Args[1])
 	}

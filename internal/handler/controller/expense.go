@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ExpenseController struct {
@@ -102,7 +100,7 @@ func (c *ExpenseController) DeleteExpense(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	expenseID := strings.TrimSpace(chi.URLParam(r, "id"))
+	expenseID := strings.TrimSpace(r.PathValue("id"))
 	if expenseID == "" {
 		reuse.Error(w, http.StatusBadRequest, "expense id is required")
 		return

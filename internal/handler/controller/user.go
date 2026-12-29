@@ -13,8 +13,6 @@ import (
 	"shopMe/internal/utils"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type UserController struct {
@@ -433,7 +431,7 @@ func (c *UserController) AdminListUsers(w http.ResponseWriter, r *http.Request) 
 
 // AdminUpdateUserStatus activates, suspends or changes role of a user (Admin)
 func (c *UserController) AdminUpdateUserStatus(w http.ResponseWriter, r *http.Request) {
-	userID := chi.URLParam(r, "id")
+	userID := r.PathValue("id")
 	if userID == "" {
 		reuse.Error(w, http.StatusBadRequest, "user id is required")
 		return
@@ -464,7 +462,7 @@ func (c *UserController) AdminUpdateUserStatus(w http.ResponseWriter, r *http.Re
 
 // AdminDeleteUser permanently removes a user account so they can re-register later (Admin)
 func (c *UserController) AdminDeleteUser(w http.ResponseWriter, r *http.Request) {
-	userID := chi.URLParam(r, "id")
+	userID := r.PathValue("id")
 	if strings.TrimSpace(userID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "user id is required")
 		return

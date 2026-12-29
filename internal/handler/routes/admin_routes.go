@@ -4,11 +4,9 @@ import (
 	"shopMe/internal/app"
 	"shopMe/internal/middleware"
 	"shopMe/internal/utils"
-
-	"github.com/go-chi/chi/v5"
 )
 
-func registerAdminRoutes(r chi.Router, c *app.Container) {
+func registerAdminRoutes(r *routeGroup, c *app.Container) {
 	uc := c.Controllers.User
 	modc := c.Controllers.Moderation
 	catc := c.Controllers.Category
@@ -21,7 +19,7 @@ func registerAdminRoutes(r chi.Router, c *app.Container) {
 	}
 
 	// Admin protected routes (Role: admin required)
-	r.Route("/admin", func(r chi.Router) {
+	r.Route("/admin", func(r *routeGroup) {
 		r.Use(middleware.JWTAuth(config.Jwt))
 		r.Use(middleware.RequireRole("admin"))
 
@@ -56,17 +54,17 @@ func registerAdminRoutes(r chi.Router, c *app.Container) {
 		r.Get("/performance-metrics", telc.GetLivePerformanceMetrics) // Admin
 
 		// Master Catalog Curation & Governance (Admin Only)
-		r.Get("/catalog/products", mcc.ListMasterProducts)                    // Admin
-		r.Post("/catalog/products", mcc.CreateMasterProduct)                  // Admin
-		r.Put("/catalog/products/{id}", mcc.UpdateMasterProduct)              // Admin
-		r.Delete("/catalog/products/{id}", mcc.DeleteMasterProduct)           // Admin
-		r.Post("/catalog/products/batch", mcc.AdminBatchDeleteMasterProducts) // Admin
-		r.Delete("/catalog/products/all", mcc.AdminDeleteAllMasterProducts)   // Admin
-		r.Get("/catalog/stats", mcc.GetMasterStats)                           // Admin
-		r.Post("/catalog/bulk-seed", mcc.BulkSeed)                            // Admin
-		r.Get("/catalog/barcode-requests", mcc.AdminListBarcodeSubmissions)               // Admin
-		r.Post("/catalog/barcode-requests/{id}/approve", mcc.AdminApproveBarcodeProduct)  // Admin
-		r.Post("/catalog/barcode-requests/{id}/reject", mcc.AdminRejectBarcodeProduct)    // Admin
+		r.Get("/catalog/products", mcc.ListMasterProducts)                                       // Admin
+		r.Post("/catalog/products", mcc.CreateMasterProduct)                                     // Admin
+		r.Put("/catalog/products/{id}", mcc.UpdateMasterProduct)                                 // Admin
+		r.Delete("/catalog/products/{id}", mcc.DeleteMasterProduct)                              // Admin
+		r.Post("/catalog/products/batch", mcc.AdminBatchDeleteMasterProducts)                    // Admin
+		r.Delete("/catalog/products/all", mcc.AdminDeleteAllMasterProducts)                      // Admin
+		r.Get("/catalog/stats", mcc.GetMasterStats)                                              // Admin
+		r.Post("/catalog/bulk-seed", mcc.BulkSeed)                                               // Admin
+		r.Get("/catalog/barcode-requests", mcc.AdminListBarcodeSubmissions)                      // Admin
+		r.Post("/catalog/barcode-requests/{id}/approve", mcc.AdminApproveBarcodeProduct)         // Admin
+		r.Post("/catalog/barcode-requests/{id}/reject", mcc.AdminRejectBarcodeProduct)           // Admin
 		r.Patch("/catalog/products/{id}/barcode-approval", mcc.AdminToggleMasterBarcodeApproval) // Admin
 
 		// Product Soft-Delete, Governance & Full Admin Write

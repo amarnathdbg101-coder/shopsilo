@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/services"
@@ -87,7 +85,7 @@ func (c *LocationController) UpdateLocation(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	locationID := chi.URLParam(r, "id")
+	locationID := r.PathValue("id")
 	if locationID == "" {
 		reuse.Error(w, http.StatusBadRequest, "missing location id")
 		return
@@ -120,7 +118,7 @@ func (c *LocationController) GetLocationInventory(w http.ResponseWriter, r *http
 		return
 	}
 
-	locationID := chi.URLParam(r, "id")
+	locationID := r.PathValue("id")
 	if locationID == "" {
 		reuse.Error(w, http.StatusBadRequest, "missing location id")
 		return
@@ -170,7 +168,7 @@ func (c *LocationController) ListVariants(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	productID := chi.URLParam(r, "productId")
+	productID := r.PathValue("productId")
 	locationID := r.URL.Query().Get("location_id")
 
 	variants, err := c.service.ListVariants(r.Context(), claims.UserID, productID, locationID)
@@ -184,7 +182,7 @@ func (c *LocationController) ListVariants(w http.ResponseWriter, r *http.Request
 
 // GetPublicVariants returns all active variants for a product on the public customer storefront.
 func (c *LocationController) GetPublicVariants(w http.ResponseWriter, r *http.Request) {
-	productID := chi.URLParam(r, "productId")
+	productID := r.PathValue("productId")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product_id is required")
 		return
@@ -207,7 +205,7 @@ func (c *LocationController) CreateVariant(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	productID := chi.URLParam(r, "productId")
+	productID := r.PathValue("productId")
 	var input dto.CreateVariantRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, "invalid request body")
@@ -235,7 +233,7 @@ func (c *LocationController) GenerateVariantMatrix(w http.ResponseWriter, r *htt
 		return
 	}
 
-	productID := chi.URLParam(r, "productId")
+	productID := r.PathValue("productId")
 	var input dto.GenerateVariantMatrixRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, "invalid request body")
@@ -263,7 +261,7 @@ func (c *LocationController) UpdateVariant(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	variantID := chi.URLParam(r, "variantId")
+	variantID := r.PathValue("variantId")
 	var input dto.UpdateVariantRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, "invalid request body")
@@ -287,7 +285,7 @@ func (c *LocationController) DeleteVariant(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	variantID := chi.URLParam(r, "variantId")
+	variantID := r.PathValue("variantId")
 	err := c.service.DeleteVariant(r.Context(), claims.UserID, variantID)
 	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
@@ -356,7 +354,7 @@ func (c *LocationController) GetTransfer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	transferID := chi.URLParam(r, "id")
+	transferID := r.PathValue("id")
 	transfer, err := c.service.GetTransfer(r.Context(), claims.UserID, transferID)
 	if err != nil {
 		reuse.Error(w, http.StatusNotFound, "transfer not found")
@@ -374,7 +372,7 @@ func (c *LocationController) UpdateTransferStatus(w http.ResponseWriter, r *http
 		return
 	}
 
-	transferID := chi.URLParam(r, "id")
+	transferID := r.PathValue("id")
 	var input dto.UpdateTransferStatusRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, "invalid request body")

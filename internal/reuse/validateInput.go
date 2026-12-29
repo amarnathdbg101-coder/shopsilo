@@ -321,4 +321,4 @@ func ParseAndValidateGeoParams(latStr, lngStr, radStr string, defaultRadius, min
 		RadiusKm: &radius,
 		HasGeo:   true,
 	}, nil
-}
+} 

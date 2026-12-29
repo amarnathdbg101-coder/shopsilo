@@ -3,18 +3,17 @@ package services_test
 import (
 	"context"
 	"os"
-	"strings"
-	"testing"
-
-	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
-
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/migration"
 	"shopMe/internal/utils"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.uber.org/zap"
 )
 
 func setupTestDB(t *testing.T) (*pgxpool.Pool, *repository.LocationRepo, *repository.ShopRepo, *repository.ProductRepo, *services.LocationService) {
@@ -46,7 +45,9 @@ func setupTestDB(t *testing.T) (*pgxpool.Pool, *repository.LocationRepo, *reposi
 	if err := migration.RunAutoMigrations(pool); err != nil {
 		t.Fatalf("RunAutoMigrations failed: %v", err)
 	}
-	migration.EnsureSchemaColumns(pool)
+	if err := migration.EnsureSchemaColumns(pool); err != nil {
+		t.Fatalf("EnsureSchemaColumns failed: %v", err)
+	}
 
 	logger := zap.NewNop()
 	locRepo := repository.NewLocationRepo(pool, logger)

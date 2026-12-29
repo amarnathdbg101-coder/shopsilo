@@ -12,7 +12,6 @@ import (
 	"net/smtp"
 	"net/url"
 	"os"
-	"github.com/amarnathdbg101-coder/gox/envx"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
@@ -20,6 +19,8 @@ import (
 	"shopMe/internal/utils"
 	"strings"
 	"time"
+
+	"github.com/amarnathdbg101-coder/gox/envx"
 )
 
 var googleOAuthHTTPClient = &http.Client{

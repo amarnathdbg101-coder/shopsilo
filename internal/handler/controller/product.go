@@ -18,8 +18,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ProductController struct {
@@ -85,7 +83,7 @@ func (c *ProductController) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -131,7 +129,7 @@ func (c *ProductController) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -223,7 +221,7 @@ func sanitizePublicProduct(p *model.Product) {
 
 // GetByID handles retrieving a single product by UUID (Public)
 func (c *ProductController) GetByID(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -251,7 +249,7 @@ func (c *ProductController) GetByBarcode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	barcode := chi.URLParam(r, "barcode")
+	barcode := r.PathValue("barcode")
 	barcode = strings.TrimSpace(barcode)
 	if barcode == "" {
 		reuse.Error(w, http.StatusBadRequest, "barcode is required")
@@ -277,7 +275,7 @@ func (c *ProductController) GetByBarcode(w http.ResponseWriter, r *http.Request)
 
 // GetBySlug handles retrieving a single product by SEO slug (Public)
 func (c *ProductController) GetBySlug(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "product slug is required")
 		return
@@ -402,7 +400,7 @@ func (c *ProductController) ListMyShopProducts(w http.ResponseWriter, r *http.Re
 
 // ListByShop handles retrieving all products for a specific shop by slug (Public)
 func (c *ProductController) ListByShop(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -554,7 +552,7 @@ func (c *ProductController) ApplyClearanceMarkdown(w http.ResponseWriter, r *htt
 		return
 	}
 
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if productID == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -960,7 +958,7 @@ func (c *ProductController) GetProductBackupStatus(w http.ResponseWriter, r *htt
 		return
 	}
 
-	jobID := chi.URLParam(r, "jobId")
+	jobID := r.PathValue("jobId")
 	job, err := c.productService.GetProductBackupStatus(claims.UserID, jobID)
 	if err != nil {
 		reuse.Error(w, http.StatusNotFound, err.Error())
@@ -978,7 +976,7 @@ func (c *ProductController) DownloadProductBackup(w http.ResponseWriter, r *http
 		return
 	}
 
-	jobID := chi.URLParam(r, "jobId")
+	jobID := r.PathValue("jobId")
 	data, filename, contentType, err := c.productService.GetProductBackupFile(claims.UserID, jobID)
 	if err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())

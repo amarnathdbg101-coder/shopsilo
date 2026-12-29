@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go.uber.org/zap"
 	"net/http"
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/services"
@@ -12,9 +13,6 @@ import (
 	"shopMe/internal/reuse"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 )
 
 type KhataController struct {
@@ -59,7 +57,7 @@ func (c *KhataController) RecordPayment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	customerMobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
@@ -112,7 +110,7 @@ func (c *KhataController) GetCustomerHistory(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	customerMobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
@@ -167,7 +165,7 @@ func (c *KhataController) GetPaymentReminder(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	customerMobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
@@ -198,7 +196,7 @@ func (c *KhataController) UpdateCreditLimit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	customerMobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
@@ -264,7 +262,7 @@ func (c *KhataController) DownloadStatementPDF(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	customerMobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
 	customerMobile = strings.TrimSuffix(customerMobile, ".pdf")
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
@@ -300,7 +298,7 @@ func (c *KhataController) GetStatementShare(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	customerMobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	customerMobile := strings.TrimSpace(r.PathValue("mobile"))
 	if customerMobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
@@ -337,7 +335,7 @@ func (c *KhataController) RequestClosure(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
 	if khataID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID is required")
 		return
@@ -360,7 +358,7 @@ func (c *KhataController) VerifyClosureOTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
 	if khataID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID is required")
 		return
@@ -394,8 +392,8 @@ func (c *KhataController) ReverseTransaction(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
-	txID := strings.TrimSpace(chi.URLParam(r, "txId"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
+	txID := strings.TrimSpace(r.PathValue("txId"))
 	if khataID == "" || txID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID and transaction ID are required")
 		return
@@ -429,8 +427,8 @@ func (c *KhataController) ResolveDispute(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
-	txID := strings.TrimSpace(chi.URLParam(r, "txId"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
+	txID := strings.TrimSpace(r.PathValue("txId"))
 	if khataID == "" || txID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID and transaction ID are required")
 		return
@@ -464,7 +462,7 @@ func (c *KhataController) SetPromiseToPay(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
 	if khataID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID is required")
 		return
@@ -498,7 +496,7 @@ func (c *KhataController) GetCustomerTrustScore(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	mobile := strings.TrimSpace(chi.URLParam(r, "mobile"))
+	mobile := strings.TrimSpace(r.PathValue("mobile"))
 	if mobile == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer mobile is required")
 		return
@@ -521,7 +519,7 @@ func (c *KhataController) DeleteCustomer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "khataId"))
+	khataID := strings.TrimSpace(r.PathValue("khataId"))
 	if khataID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata id is required")
 		return
@@ -554,7 +552,7 @@ func (c *KhataController) UpdateTransactionNotes(w http.ResponseWriter, r *http.
 		return
 	}
 
-	txID := strings.TrimSpace(chi.URLParam(r, "id"))
+	txID := strings.TrimSpace(r.PathValue("id"))
 	if txID == "" {
 		reuse.Error(w, http.StatusBadRequest, "transaction id is required")
 		return
@@ -586,8 +584,8 @@ func (c *KhataController) UpdateTransaction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
-	txID := strings.TrimSpace(chi.URLParam(r, "txId"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
+	txID := strings.TrimSpace(r.PathValue("txId"))
 	if khataID == "" || txID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID and transaction ID are required")
 		return
@@ -629,8 +627,8 @@ func (c *KhataController) DeleteTransaction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
-	txID := strings.TrimSpace(chi.URLParam(r, "txId"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
+	txID := strings.TrimSpace(r.PathValue("txId"))
 	if khataID == "" || txID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID and transaction ID are required")
 		return
@@ -672,8 +670,8 @@ func (c *KhataController) VerifyUPIPayment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	khataID := strings.TrimSpace(chi.URLParam(r, "id"))
-	txID := strings.TrimSpace(chi.URLParam(r, "txId"))
+	khataID := strings.TrimSpace(r.PathValue("id"))
+	txID := strings.TrimSpace(r.PathValue("txId"))
 	if khataID == "" || txID == "" {
 		reuse.Error(w, http.StatusBadRequest, "khata ID and transaction ID are required")
 		return

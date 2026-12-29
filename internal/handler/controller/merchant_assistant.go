@@ -11,8 +11,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type MerchantAssistantUseCase interface {
@@ -79,7 +77,7 @@ func (c *MerchantAssistantController) ListMessages(w http.ResponseWriter, r *htt
 		reuse.Error(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	messages, err := c.service.ListMessages(r.Context(), claims.UserID, chi.URLParam(r, "conversationID"))
+	messages, err := c.service.ListMessages(r.Context(), claims.UserID, r.PathValue("conversationID"))
 	if err != nil {
 		writeMerchantAssistantError(w, err)
 		return

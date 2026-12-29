@@ -58,7 +58,9 @@ func setupMilestone3Test(t *testing.T) *milestone3TestHarness {
 		return nil
 	}
 
-	migration.EnsureSchemaColumns(pool)
+	if err := migration.EnsureSchemaColumns(pool); err != nil {
+		t.Fatalf("EnsureSchemaColumns failed: %v", err)
+	}
 
 	logger, _ := zap.NewDevelopment()
 	shopRepo := repository.NewShopRepo(pool, logger)

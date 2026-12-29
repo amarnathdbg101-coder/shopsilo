@@ -11,8 +11,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type CopilotController struct {
@@ -52,7 +50,7 @@ func (c *CopilotController) ExecutePrescription(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	prescriptionID := chi.URLParam(r, "id")
+	prescriptionID := r.PathValue("id")
 	if strings.TrimSpace(prescriptionID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "prescription id is required")
 		return

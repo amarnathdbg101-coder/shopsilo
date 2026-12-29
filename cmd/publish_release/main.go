@@ -12,6 +12,8 @@ import (
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/repository"
 	"shopMe/internal/utils"
+
+	"go.uber.org/zap"
 )
 
 func main() {
@@ -56,7 +58,7 @@ func main() {
 		}
 	}
 
-	repo := repository.NewAppVersionRepo(db, nil)
+	repo := repository.NewAppVersionRepo(db, zap.NewNop())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

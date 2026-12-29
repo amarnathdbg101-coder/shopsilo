@@ -1,15 +1,14 @@
 package routes
 
 import (
+	"net/http"
 	"shopMe/internal/app"
 	"shopMe/internal/middleware"
 	"shopMe/internal/utils"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // registerPOSAndOpsRoutes registers shared POS, Drawer, Scan & Go, Claims, Batches, Micro-Plans & EOD PDF routes.
-func registerPOSAndOpsRoutes(sub chi.Router, c *app.Container) {
+func registerPOSAndOpsRoutes(sub *routeGroup, c *app.Container) {
 	marginc := c.Controllers.Margin
 	scanc := c.Controllers.ScanAndGo
 	claimc := c.Controllers.DamageClaim
@@ -55,7 +54,7 @@ func registerPOSAndOpsRoutes(sub chi.Router, c *app.Container) {
 	sub.Get("/pos/day-close/eod-report.pdf", eodc.DownloadEndOfDayPLPDF)
 }
 
-func registerMerchantRoutes(r chi.Router, c *app.Container) {
+func registerMerchantRoutes(r *routeGroup, c *app.Container) {
 	cfg, err := utils.MustLoad()
 	if err != nil {
 		panic(err)
@@ -78,13 +77,26 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 	copilotc := c.Controllers.Copilot
 
 	// 🏪 Merchant / Shop Owner Route Group (/api/v1/merchant)
-	r.Route("/api/v1/merchant", func(r chi.Router) {
+	r.Route("/api/v1/merchant", func(r *routeGroup) {
 		r.Use(middleware.JWTAuth(cfg.Jwt))
 		r.Use(middleware.RequireRole("merchant", "shop_owner", "staff", "admin"))
 
 		r.Get("/products", pc.ListMerchantProducts)
 		r.Post("/products/backup", pc.StartProductBackup)
-		r.Get("/products/backup/{jobId}", pc.GetProductBackupStatus)
+		r.Get("/products/{first}/{second}", func(w http.ResponseWriter, r *http.Request) {
+			first, second := r.PathValue("first"), r.PathValue("second")
+			if first == "backup" {
+				r.SetPathValue("jobId", second)
+				pc.GetProductBackupStatus(w, r)
+				return
+			}
+			if second == "variants" {
+				r.SetPathValue("productId", first)
+				locationc.ListVariants(w, r)
+				return
+			}
+			http.NotFound(w, r)
+		})
 		r.Get("/products/backup/{jobId}/download", pc.DownloadProductBackup)
 		r.Get("/categories", catc.ListMyShopCategories)
 		r.Post("/categories", catc.CreateShopCategory)
@@ -144,7 +156,6 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 		r.Post("/locations/adjust", locationc.AdjustStock)
 
 		// Apparel & Beauty Variant Matrix (Sizes, Colors, Shades, Expiry)
-		r.Get("/products/{productId}/variants", locationc.ListVariants)
 		r.Post("/products/{productId}/variants", locationc.CreateVariant)
 		r.Post("/products/{productId}/variants/matrix", locationc.GenerateVariantMatrix)
 		r.Put("/products/variants/{variantId}", locationc.UpdateVariant)
@@ -208,7 +219,7 @@ func registerMerchantRoutes(r chi.Router, c *app.Container) {
 	})
 
 	// 🌐 Direct /api Aliases for POS, Drawer, Claims, Batches, Khata & Scan-Go
-	r.Route("/api", func(r chi.Router) {
+	r.Route("/api", func(r *routeGroup) {
 		r.Use(middleware.JWTAuth(cfg.Jwt))
 		registerPOSAndOpsRoutes(r, c)
 	})

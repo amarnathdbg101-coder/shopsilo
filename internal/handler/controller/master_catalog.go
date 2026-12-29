@@ -2,12 +2,10 @@ package controller
 
 import (
 	"encoding/json"
+	"go.uber.org/zap"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 
 	"shopMe/internal/handler/dto"
 	"shopMe/internal/handler/model"
@@ -39,7 +37,7 @@ func (c *MasterCatalogController) Lookup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	barcode := chi.URLParam(r, "barcode")
+	barcode := r.PathValue("barcode")
 	barcode = strings.TrimSpace(barcode)
 	if barcode == "" {
 		reuse.Error(w, http.StatusBadRequest, "barcode parameter is required")
@@ -83,7 +81,7 @@ func (c *MasterCatalogController) AdminHardDeleteProduct(w http.ResponseWriter, 
 		return
 	}
 
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if strings.TrimSpace(productID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -156,7 +154,7 @@ func (c *MasterCatalogController) CreateMasterProduct(w http.ResponseWriter, r *
 
 // UpdateMasterProduct handles PUT /admin/catalog/products/{id}
 func (c *MasterCatalogController) UpdateMasterProduct(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -179,7 +177,7 @@ func (c *MasterCatalogController) UpdateMasterProduct(w http.ResponseWriter, r *
 
 // DeleteMasterProduct handles DELETE /admin/catalog/products/{id}
 func (c *MasterCatalogController) DeleteMasterProduct(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -235,7 +233,7 @@ func (c *MasterCatalogController) ListSoftDeletedProducts(w http.ResponseWriter,
 
 // RestoreProduct handles POST /admin/products/{id}/restore
 func (c *MasterCatalogController) RestoreProduct(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -358,7 +356,7 @@ func (c *MasterCatalogController) AdminListAllProducts(w http.ResponseWriter, r 
 
 // AdminUpdateProduct handles PUT /admin/products/{id}
 func (c *MasterCatalogController) AdminUpdateProduct(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -376,7 +374,7 @@ func (c *MasterCatalogController) AdminUpdateProduct(w http.ResponseWriter, r *h
 
 // AdminToggleProductStatus handles PATCH /admin/products/{id}/status
 func (c *MasterCatalogController) AdminToggleProductStatus(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -413,7 +411,7 @@ func (c *MasterCatalogController) AdminListBarcodeSubmissions(w http.ResponseWri
 
 // AdminApproveBarcodeProduct handles POST /admin/catalog/barcode-requests/{id}/approve
 func (c *MasterCatalogController) AdminApproveBarcodeProduct(w http.ResponseWriter, r *http.Request) {
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if strings.TrimSpace(productID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -437,7 +435,7 @@ func (c *MasterCatalogController) AdminApproveBarcodeProduct(w http.ResponseWrit
 
 // AdminRejectBarcodeProduct handles POST /admin/catalog/barcode-requests/{id}/reject
 func (c *MasterCatalogController) AdminRejectBarcodeProduct(w http.ResponseWriter, r *http.Request) {
-	productID := chi.URLParam(r, "id")
+	productID := r.PathValue("id")
 	if strings.TrimSpace(productID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "product id is required")
 		return
@@ -456,7 +454,7 @@ type adminToggleBarcodeApprovalReq struct {
 
 // AdminToggleMasterBarcodeApproval handles PATCH /admin/catalog/products/{id}/barcode-approval
 func (c *MasterCatalogController) AdminToggleMasterBarcodeApproval(w http.ResponseWriter, r *http.Request) {
-	masterID := chi.URLParam(r, "id")
+	masterID := r.PathValue("id")
 	if strings.TrimSpace(masterID) == "" {
 		reuse.Error(w, http.StatusBadRequest, "master catalog product id is required")
 		return

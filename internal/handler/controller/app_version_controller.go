@@ -9,12 +9,10 @@ import (
 	"strconv"
 	"strings"
 
+	"go.uber.org/zap"
 	"shopMe/internal/handler/model"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 )
 
 // AppVersionController handles version checking and APK artifact streaming.
@@ -68,7 +66,7 @@ func (c *AppVersionController) CheckVersion(w http.ResponseWriter, r *http.Reque
 // ServeDownloadAPK handles GET /downloads/{filename}
 // It streams requested APK files using Go's standard http.ServeFile, supporting HTTP Range requests.
 func (c *AppVersionController) ServeDownloadAPK(w http.ResponseWriter, r *http.Request) {
-	filename := chi.URLParam(r, "filename")
+	filename := r.PathValue("filename")
 	if filename == "" {
 		filename = filepath.Base(r.URL.Path)
 	}

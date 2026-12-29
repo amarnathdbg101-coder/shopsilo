@@ -59,7 +59,9 @@ func TestMarginShieldService(t *testing.T) {
 	}
 	defer pool.Close()
 
-	migration.EnsureSchemaColumns(pool)
+	if err := migration.EnsureSchemaColumns(pool); err != nil {
+		t.Fatalf("EnsureSchemaColumns failed: %v", err)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

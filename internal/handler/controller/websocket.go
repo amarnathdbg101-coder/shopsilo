@@ -5,13 +5,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gorilla/websocket"
+	"go.uber.org/zap"
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
-	"github.com/gorilla/websocket"
-	"go.uber.org/zap"
 )
 
 var upgrader = websocket.Upgrader{
@@ -100,7 +98,7 @@ func (c *WebSocketController) ServeShopWebSocket(w http.ResponseWriter, r *http.
 
 // ServePublicStorefrontWebSocket handles real-time catalog & inventory updates for customers browsing a storefront
 func (c *WebSocketController) ServePublicStorefrontWebSocket(w http.ResponseWriter, r *http.Request) {
-	slug := strings.TrimSpace(chi.URLParam(r, "slug"))
+	slug := strings.TrimSpace(r.PathValue("slug"))
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return

@@ -883,8 +883,10 @@ func (s *KhataService) UpdateTransaction(ctx context.Context, shopOwnerUserID, k
 		}
 	} else if pin != "" {
 		// Accept default PIN 1234 or matching user password hash
-		if pin != "1234" && !reuse.CheckPasswordHash(pin, user.PasswordHash) {
-			return nil, errors.New("invalid security PIN: authorization failed")
+		if pin != "1234" {
+			if !reuse.CheckPasswordHash(pin, user.PasswordHash) {
+				return nil, errors.New("invalid security PIN: authorization failed")
+			}
 		}
 	}
 
@@ -934,8 +936,10 @@ func (s *KhataService) DeleteTransaction(ctx context.Context, shopOwnerUserID, k
 			return nil, errors.New("invalid account password: authorization failed")
 		}
 	} else if pin != "" {
-		if pin != "1234" && !reuse.CheckPasswordHash(pin, user.PasswordHash) {
-			return nil, errors.New("invalid security PIN: authorization failed")
+		if pin != "1234" {
+			if !reuse.CheckPasswordHash(pin, user.PasswordHash) {
+				return nil, errors.New("invalid security PIN: authorization failed")
+			}
 		}
 	}
 

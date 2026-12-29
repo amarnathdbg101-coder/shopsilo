@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // BatchController handles endpoints for batch procurement and expiry radar.
@@ -121,7 +119,7 @@ func (c *BatchController) ApplyMarkdown(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	batchID := chi.URLParam(r, "id")
+	batchID := r.PathValue("id")
 	if batchID == "" {
 		reuse.Error(w, http.StatusBadRequest, "batch id is required")
 		return
@@ -150,7 +148,7 @@ func (c *BatchController) WriteOffBatch(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	batchID := chi.URLParam(r, "id")
+	batchID := r.PathValue("id")
 	if batchID == "" {
 		reuse.Error(w, http.StatusBadRequest, "batch id is required")
 		return

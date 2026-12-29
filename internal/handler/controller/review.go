@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
 	"strconv"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ReviewController struct {
@@ -32,7 +30,7 @@ func (c *ReviewController) AddOrUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -68,7 +66,7 @@ func (c *ReviewController) AddOrUpdate(w http.ResponseWriter, r *http.Request) {
 
 // List returns public reviews and rating breakdown for a shop (Public)
 func (c *ReviewController) List(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -99,7 +97,7 @@ func (c *ReviewController) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return

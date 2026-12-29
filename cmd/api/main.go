@@ -2,69 +2,68 @@ package main
 
 import (
 	"context"
-	"runtime"
-	"runtime/debug"
-	"sync"
-
+	"fmt"
+	"log"
 	"shopMe/internal/app"
 	"shopMe/internal/handler/routes"
 	"shopMe/internal/middleware"
 	"shopMe/internal/migration"
-	"shopMe/internal/servers"
 	"shopMe/internal/utils"
+	"sync"
+	"time"
 
-	"go.uber.org/zap"
+	"github.com/amarnathdbg101-coder/gox/httpx"
+	"github.com/amarnathdbg101-coder/gox/mwx"
 )
 
 func main() {
-	// Tune Go runtime for 2GB RAM, 2-core VPS:
-	// Soft 1.5 GiB memory limit lets Go use RAM aggressively for speed while preventing OS OOM kills.
-	debug.SetMemoryLimit(1536 * 1024 * 1024)
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
 
+func run() error {
 	logger := middleware.New()
 	defer logger.Sync()
 
-	logger.Info("Starting ShopSilo API server...",
-		zap.String("version", "v2.0.0"),
-		zap.String("status", "initializing"),
-		zap.Int("cpus", runtime.NumCPU()),
-		zap.Int("gomaxprocs", runtime.GOMAXPROCS(0)),
-	)
-
 	cfg, err := utils.MustLoad()
 	if err != nil {
-		logger.Fatal("configuration loading failed", zap.Error(err))
+		return fmt.Errorf("load configuration: %w", err)
 	}
 
 	db, err := utils.ConnectDB(cfg.DBURL)
 	if err != nil {
-		logger.Fatal("database connection failed", zap.Error(err))
+		return fmt.Errorf("connect database: %w", err)
 	}
 	defer db.Close()
 
-	// Automatically run embedded database migrations to keep schema up-to-date in production (e.g. Render)
 	if err := migration.RunAutoMigrations(db); err != nil {
-		logger.Warn("auto-migration notice", zap.Error(err))
-	} else {
-		logger.Info("database auto-migrations verified successfully")
+		return fmt.Errorf("run database migrations: %w", err)
 	}
-	migration.EnsureSchemaColumns(db)
+	logger.Info("Database migrations applied successfully")
 
-	// 1. Centralized Application Container (Repositories, Services, Controllers, Features)
 	appContainer := app.NewContainer(db, logger)
+	apiRouter := routes.RouteSetup(appContainer)
 
-	// 2. Centralized HTTP Router
-	router := routes.RouteSetup(appContainer)
+	handlerChain := mwx.Chain(
+		apiRouter,
+		mwx.Logger(),
+		mwx.SecurityHeaders(),
+	)
 
-	// 3. Centralized Background Workers Coordination
-	appCtx, stopApp := context.WithCancel(context.Background())
-	defer stopApp()
+	srv := httpx.NewServer(":"+cfg.Port, handlerChain)
+	workerCtx, stopWorkers := context.WithCancel(context.Background())
 	var workerWG sync.WaitGroup
+	appContainer.StartWorkers(workerCtx, &workerWG)
+	defer func() {
+		stopWorkers()
+		workerWG.Wait()
+	}()
 
-	appContainer.StartWorkers(appCtx, &workerWG)
+	if err := httpx.ListenAndServeGraceful(context.Background(), srv, 10*time.Second); err != nil {
+		return fmt.Errorf("serve HTTP: %w", err)
+	}
 
-	// 4. Server Start & Graceful Shutdown
-	server := servers.NewServer(cfg.Port, router)
-	servers.StartServer(server, logger)
-	servers.GracefulShutdown(server, stopApp, logger, &workerWG)
+	logger.Info("Server stopped cleanly")
+	return nil
 }

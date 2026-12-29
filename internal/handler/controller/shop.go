@@ -14,8 +14,6 @@ import (
 	"shopMe/internal/reuse"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ShopController struct {
@@ -278,7 +276,7 @@ func sanitizePublicShop(s *model.Shop) {
 
 // GetByID handles retrieving a single shop by ID (Public)
 func (c *ShopController) GetByID(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop id is required")
 		return
@@ -300,7 +298,7 @@ func (c *ShopController) GetByID(w http.ResponseWriter, r *http.Request) {
 
 // GetBySlug handles retrieving a single shop by its SEO slug (Public)
 func (c *ShopController) GetBySlug(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -322,7 +320,7 @@ func (c *ShopController) GetBySlug(w http.ResponseWriter, r *http.Request) {
 
 // GetShopQR generates and serves a scannable PNG QR code for a shop by slug (Public)
 func (c *ShopController) GetShopQR(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -370,7 +368,7 @@ func (c *ShopController) GetMyShopQR(w http.ResponseWriter, r *http.Request) {
 
 // GetShopStandeePDF generates and downloads a printable A5 counter standee PDF for a shop by slug (Public)
 func (c *ShopController) GetShopStandeePDF(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -419,7 +417,7 @@ func (c *ShopController) GetWindowsAppVersion(w http.ResponseWriter, r *http.Req
 
 // GetAppVersionByPlatform handles dynamic version inquiries per platform
 func (c *ShopController) GetAppVersionByPlatform(w http.ResponseWriter, r *http.Request) {
-	platform := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "platform")))
+	platform := strings.ToLower(strings.TrimSpace(r.PathValue("platform")))
 	if platform == "windows" {
 		c.GetWindowsAppVersion(w, r)
 		return

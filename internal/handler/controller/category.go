@@ -10,8 +10,6 @@ import (
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type CategoryController struct {
@@ -75,7 +73,7 @@ func (c *CategoryController) AdminCreate(w http.ResponseWriter, r *http.Request)
 
 // AdminUpdate handles updating a category (Admin)
 func (c *CategoryController) AdminUpdate(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "category id is required")
 		return
@@ -111,7 +109,7 @@ func (c *CategoryController) AdminUpdate(w http.ResponseWriter, r *http.Request)
 
 // AdminDelete handles deleting a category (Admin)
 func (c *CategoryController) AdminDelete(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "category id is required")
 		return
@@ -190,7 +188,7 @@ func (c *CategoryController) UpdateShopCategory(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "category id is required")
 		return
@@ -228,7 +226,7 @@ func (c *CategoryController) DeleteShopCategory(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "category id is required")
 		return

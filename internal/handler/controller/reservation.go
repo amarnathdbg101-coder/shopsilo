@@ -12,8 +12,6 @@ import (
 	"shopMe/internal/reuse"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type ReservationController struct {
@@ -88,7 +86,7 @@ func (c *ReservationController) GetByID(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
 		return
@@ -115,7 +113,7 @@ func (c *ReservationController) CancelUserReservation(w http.ResponseWriter, r *
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
 		return
@@ -210,7 +208,7 @@ func (c *ReservationController) CancelShopReservation(w http.ResponseWriter, r *
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
 		return
@@ -241,7 +239,7 @@ func (c *ReservationController) SubmitUPIPayment(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
 		return
@@ -282,7 +280,7 @@ func (c *ReservationController) VerifyUPIPayment(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "reservation id is required")
 		return

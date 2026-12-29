@@ -9,8 +9,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type LoyaltyController struct {
@@ -137,7 +135,7 @@ func (c *LoyaltyController) ToggleOffer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	offerID := chi.URLParam(r, "id")
+	offerID := r.PathValue("id")
 	if offerID == "" {
 		reuse.Error(w, http.StatusBadRequest, "offer id is required")
 		return
@@ -164,7 +162,7 @@ func (c *LoyaltyController) UpdateOffer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	offerID := chi.URLParam(r, "id")
+	offerID := r.PathValue("id")
 	if offerID == "" {
 		reuse.Error(w, http.StatusBadRequest, "offer id is required")
 		return
@@ -202,7 +200,7 @@ func (c *LoyaltyController) DeleteOffer(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	offerID := chi.URLParam(r, "id")
+	offerID := r.PathValue("id")
 	if offerID == "" {
 		reuse.Error(w, http.StatusBadRequest, "offer id is required")
 		return
@@ -244,7 +242,7 @@ func (c *LoyaltyController) GetOfferHistory(w http.ResponseWriter, r *http.Reque
 
 // ListOffers returns active in-store offers for a shop, with optional day-of-week filter (Public/Customer)
 func (c *LoyaltyController) ListOffers(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
+	slug := r.PathValue("slug")
 	if slug == "" {
 		reuse.Error(w, http.StatusBadRequest, "shop slug is required")
 		return
@@ -315,7 +313,7 @@ func (c *LoyaltyController) GetUserLoyalty(w http.ResponseWriter, r *http.Reques
 
 // ScanProduct performs instant product lookup via Barcode / SKU / QR (Public)
 func (c *LoyaltyController) ScanProduct(w http.ResponseWriter, r *http.Request) {
-	code := chi.URLParam(r, "code")
+	code := r.PathValue("code")
 	if code == "" {
 		reuse.Error(w, http.StatusBadRequest, "scanned code is required")
 		return

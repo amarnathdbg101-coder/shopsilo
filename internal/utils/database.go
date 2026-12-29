@@ -17,6 +17,7 @@ func ConnectDB(dsn string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if strings.Contains(dsn, "6543") || strings.Contains(dsn, "pooler") {
 		cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
 	}

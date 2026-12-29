@@ -44,7 +44,9 @@ func setupMilestone5Test(t *testing.T) (*pgxpool.Pool, *services.EODPDFService, 
 		return nil, nil, ""
 	}
 
-	migration.EnsureSchemaColumns(pool)
+	if err := migration.EnsureSchemaColumns(pool); err != nil {
+		t.Fatalf("EnsureSchemaColumns failed: %v", err)
+	}
 
 	logger, _ := zap.NewDevelopment()
 	shopRepo := repository.NewShopRepo(pool, logger)

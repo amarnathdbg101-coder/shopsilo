@@ -5,7 +5,6 @@ go 1.26.5
 require (
 	github.com/amarnathdbg101-coder/gox v0.6.3
 	github.com/aws/aws-sdk-go v1.49.6
-	github.com/go-chi/chi/v5 v5.3.2
 	github.com/go-playground/validator/v10 v10.30.4
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/gorilla/websocket v1.5.3

@@ -1,10 +1,13 @@
 package reuse
 
 import (
+	"crypto/sha256"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestHashPasswordAndCheck(t *testing.T) {
@@ -20,11 +23,46 @@ func TestHashPasswordAndCheck(t *testing.T) {
 	}
 
 	if !CheckPasswordHash(password, hash) {
-		t.Fatalf("expected password to match hash")
+		t.Fatal("expected password to match hash")
 	}
 
 	if CheckPasswordHash("WrongPassword", hash) {
 		t.Fatalf("expected wrong password to fail matching hash")
+	}
+}
+
+func TestCheckPasswordHashSupportsLegacyBcrypt(t *testing.T) {
+	password := "legacy-password"
+	hash, err := bcrypt.GenerateFromPassword(prepareBcryptPassword(password), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatalf("failed to create legacy hash: %v", err)
+	}
+
+	if !CheckPasswordHash(password, string(hash)) {
+		t.Fatal("expected legacy bcrypt password to verify")
+	}
+	if CheckPasswordHash("wrong-password", string(hash)) {
+		t.Fatal("expected wrong password not to verify")
+	}
+}
+
+func TestCheckPasswordHashSupportsLegacyLongBcrypt(t *testing.T) {
+	password := strings.Repeat("p", 80)
+	prepared := sha256.Sum256([]byte(password))
+	hash, err := bcrypt.GenerateFromPassword(prepared[:], bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatalf("failed to create pre-hashed legacy hash: %v", err)
+	}
+	if !CheckPasswordHash(password, string(hash)) {
+		t.Fatal("expected pre-hashed legacy password to verify")
+	}
+
+	rawHash, err := bcrypt.GenerateFromPassword([]byte(password[:72]), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatalf("failed to create raw legacy hash: %v", err)
+	}
+	if !CheckPasswordHash(password, string(rawHash)) {
+		t.Fatal("expected raw legacy password to verify")
 	}
 }
 

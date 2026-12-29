@@ -13,8 +13,6 @@ import (
 	"shopMe/internal/reuse"
 	"strconv"
 	"strings"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type POSController struct {
@@ -90,7 +88,7 @@ func (c *POSController) GetDailySummary(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *POSController) serveReceiptPDF(w http.ResponseWriter, r *http.Request, filenamePrefix string) {
-	billNumber := strings.TrimSuffix(chi.URLParam(r, "bill_number"), ".pdf")
+	billNumber := strings.TrimSuffix(r.PathValue("bill_number"), ".pdf")
 	if billNumber == "" {
 		reuse.Error(w, http.StatusBadRequest, "bill number is required")
 		return
@@ -133,7 +131,7 @@ func (c *POSController) CancelBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	billNumber := chi.URLParam(r, "billNumber")
+	billNumber := r.PathValue("billNumber")
 	if billNumber == "" {
 		reuse.Error(w, http.StatusBadRequest, "bill number is required")
 		return
@@ -192,7 +190,7 @@ func (c *POSController) ScanBarcode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sku := chi.URLParam(r, "sku")
+	sku := r.PathValue("sku")
 	if strings.TrimSpace(sku) == "" {
 		reuse.Error(w, http.StatusBadRequest, "barcode / SKU is required")
 		return
@@ -219,7 +217,7 @@ func (c *POSController) ShareBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	billNumber := chi.URLParam(r, "bill_number")
+	billNumber := r.PathValue("bill_number")
 	billNumber = strings.TrimSuffix(billNumber, ".pdf")
 	if strings.TrimSpace(billNumber) == "" {
 		reuse.Error(w, http.StatusBadRequest, "bill number is required")
@@ -347,7 +345,7 @@ func (c *POSController) GetParkedBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "parked cart id is required")
 		return
@@ -378,7 +376,7 @@ func (c *POSController) DeleteParkedBill(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	id := chi.URLParam(r, "id")
+	id := r.PathValue("id")
 	if strings.TrimSpace(id) == "" {
 		reuse.Error(w, http.StatusBadRequest, "parked cart id is required")
 		return
@@ -462,7 +460,7 @@ func (c *POSController) GetCustomerRecentBasket(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	phone := chi.URLParam(r, "phone")
+	phone := r.PathValue("phone")
 	if strings.TrimSpace(phone) == "" {
 		reuse.Error(w, http.StatusBadRequest, "customer phone number is required")
 		return

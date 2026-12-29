@@ -9,8 +9,6 @@ import (
 	"shopMe/internal/handler/services"
 	"shopMe/internal/middleware"
 	"shopMe/internal/reuse"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type UploadController struct {
@@ -239,7 +237,7 @@ func (c *UploadController) UploadProductVideo(w http.ResponseWriter, r *http.Req
 
 // ServeImage proxies and streams public images directly from Cloudflare R2
 func (c *UploadController) ServeImage(w http.ResponseWriter, r *http.Request) {
-	key := chi.URLParam(r, "*")
+	key := r.PathValue("path")
 	if key == "" {
 		http.NotFound(w, r)
 		return
