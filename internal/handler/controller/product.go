@@ -46,8 +46,12 @@ func (c *ProductController) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input, err := httpx.BindAndValidateJSON[dto.CreateProductRequest](r, 1024*1024)
-	if err != nil {
+	var input dto.CreateProductRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024)).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -87,8 +91,12 @@ func (c *ProductController) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input, err := httpx.BindAndValidateJSON[dto.UpdateProductRequest](r, 1024*1024)
-	if err != nil {
+	var input dto.UpdateProductRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024)).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

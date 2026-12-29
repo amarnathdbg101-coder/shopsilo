@@ -54,8 +54,12 @@ func (c *CategoryController) AdminList(w http.ResponseWriter, r *http.Request) {
 
 // AdminCreate handles creating a category (Admin)
 func (c *CategoryController) AdminCreate(w http.ResponseWriter, r *http.Request) {
-	input, err := httpx.BindAndValidateJSON[dto.CreateCategoryRequest](r, 1024*1024)
-	if err != nil {
+	var input dto.CreateCategoryRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024)).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -71,14 +75,18 @@ func (c *CategoryController) AdminCreate(w http.ResponseWriter, r *http.Request)
 
 // AdminUpdate handles updating a category (Admin)
 func (c *CategoryController) AdminUpdate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+	id := httpx.PathVar(r, "id")
 	if id == "" {
 		reuse.Error(w, http.StatusBadRequest, "category id is required")
 		return
 	}
 
-	input, err := httpx.BindAndValidateJSON[dto.UpdateCategoryRequest](r, 1024*1024)
-	if err != nil {
+	var input dto.UpdateCategoryRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024)).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -149,8 +157,12 @@ func (c *CategoryController) CreateShopCategory(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	input, err := httpx.BindAndValidateJSON[dto.CreateCategoryRequest](r, 1024*1024)
-	if err != nil {
+	var input dto.CreateCategoryRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024)).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil {
 		reuse.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}

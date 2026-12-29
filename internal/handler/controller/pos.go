@@ -36,8 +36,12 @@ func (c *POSController) CreateSale(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input, err := httpx.BindAndValidateJSON[dto.CreatePOSSaleRequest](r, 1024*1024)
-	if err != nil || len(input.Items) == 0 {
+	var input dto.CreatePOSSaleRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024*1024)).Decode(&input); err != nil {
+		reuse.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := reuse.ValidateStruct(&input); err != nil || len(input.Items) == 0 {
 		if err != nil {
 			reuse.Error(w, http.StatusBadRequest, err.Error())
 		} else {
